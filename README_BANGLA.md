@@ -38,9 +38,9 @@
 ১৫. এই commandটা লিখে Enter চাপো: `python manage.py seed_demo`
 ১৬. এবার site-এ login করো। Demo loginগুলো:
     - `superadmin`, `company_admin`, `branch_manager`, `trainer`,
-      `student1`, `guardian`
+      `employee1`, `team_lead`
     - সবার password: `demo12345`
-১৭. Login-এর পর dashboard-এ live session, branch, fee, alert সব দেখবে।
+১৭. Login-এর পর dashboard-এ live training session, branch, training billing, alert সব দেখবে।
     AI Bot page-এ গিয়ে জিজ্ঞেস করো: "What is the refund policy?"
 
 ## মনে রেখো

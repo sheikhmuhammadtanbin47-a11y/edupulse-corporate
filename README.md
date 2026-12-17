@@ -1,24 +1,27 @@
-# EduPulse Corporate — Company Training & Institute Monitoring SaaS
+# EduPulse Corporate — Company Training & Workforce Monitoring SaaS
 
-A Django SaaS for companies and institutes: live monitoring of every
-branch, class/session, person and fee in one dashboard, with an AI bot,
+A company-based Django SaaS: live monitoring of every branch,
+training session, employee and training billing payment in one dashboard, with an AI bot,
 automation alerts, proper role management and strict company/branch data
 isolation. English UI, dark dashboard style.
 
 ## Features
 
 - **Roles:** Super Admin, Company Admin, Branch Manager, Trainer,
-  Student/Employee, Guardian. Every user only sees their own company;
-  branch managers only their branch, trainers only their sessions,
-  students only their own records, guardians only their linked student.
-- **Roster-gated registration:** an admin adds approved employee/student
+  Employee, Team Lead. Every user only sees their own company;
+  branch managers only their branch, trainers only their training
+  sessions, employees only their own records, team leads only their
+  linked team member.
+- **Roster-gated registration:** an admin adds approved employee
   IDs to the roster; registration only works with an approved, unclaimed ID.
-- **Live monitoring dashboard:** sessions live now, today's sessions per
-  branch, present/absent, overdue fees, latest alerts. Auto-refreshes.
-- **Sessions & attendance:** course, trainer, branch, room/link, schedule,
-  enrolled students, attendance marking.
-- **People:** progress %, attendance %, overdue fee count per person.
-- **Fees:** due dates, paid/unpaid, overdue list, income collected
+- **Live monitoring dashboard:** training sessions live now, today's
+  training sessions per branch, present/absent, overdue training
+  billing, latest alerts. Auto-refreshes.
+- **Training sessions & attendance:** training program, trainer,
+  branch, room/link, schedule, enrolled employees, attendance marking.
+- **Employees:** progress %, attendance %, overdue training billing
+  count per employee.
+- **Training billing:** due dates, paid/unpaid, overdue list, income collected
   today / this month.
 - **AI bot:** answers questions from uploaded company documents
   (pure-Python TF-IDF-lite retrieval + Google Gemini, Groq fallback).
@@ -43,8 +46,9 @@ isolation. English UI, dark dashboard style.
   use object storage (e.g. S3/Cloudinary) for production.
 - **AI daily summary:** one click on the dashboard, built from today's
   real numbers (AI-polished when a key is set).
-- **Automation alerts:** overdue fees, absent students, sessions starting
-  within an hour, branches with no session today. Optional Slack webhook.
+- **Automation alerts:** overdue training billing, absent employees,
+  training sessions starting within an hour, branches with no training
+  session today. Optional Slack webhook.
 - **Subscription plans:** Free / Basic / Pro with branch and user limits
   shown on the Company page (no payment gateway).
 
@@ -67,12 +71,12 @@ Open http://127.0.0.1:8000/
 |---|---|
 | superadmin | Super Admin (sees all companies) |
 | company_admin | Company Admin |
-| branch_manager | Branch Manager (Main Branch only) |
+| branch_manager | Branch Manager (Head Office — Sales only) |
 | trainer | Trainer |
-| student1 / student2 / student3 | Student |
-| guardian | Guardian (linked to student1) |
+| employee1 / employee2 / employee3 | Employee (Sales / Support / Engineering) |
+| team_lead | Team Lead (linked to employee1) |
 
-Roster ID `S-100` is free: try registering a new account with it.
+Roster ID `E-100` is free: try registering a new account with it.
 
 ## Environment variables (Render dashboard only, never in code)
 
@@ -108,14 +112,14 @@ python manage.py test
 ```
 
 Covers company isolation, role access, roster registration, attendance,
-overdue-fee alerts, document retrieval without an API key, and live
-session detection.
+overdue-billing alerts, document retrieval without an API key, live
+training-session detection, and company-based wording in rendered pages.
 
 ## Honest limitations
 
 - Document upload is paste-text (no PDF/Word parsing yet).
 - Retrieval is keyword/TF-IDF-lite, not vector embeddings.
-- No real payment gateway for subscriptions or fees.
+- No real payment gateway for subscriptions or training billing.
 - Alerts run when triggered (page button / management command), not on a
   built-in scheduler; use a cron/pinger for scheduled runs.
 - Free Render instances sleep when idle, so first load can be slow.
