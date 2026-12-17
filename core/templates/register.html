@@ -1,12 +1,27 @@
 {% extends "base.html" %}
 {% block auth %}
-<div class="card"><h1 style="color:#22d3ee">Register</h1>
-<p class="muted">Registration is roster-gated: your employee/student ID must be approved by your admin first.</p>
+<div class="auth-grid">
+<section>
+<span class="hero-badge"><span class="dot"></span>Join EduPulse</span>
+<h1 class="hero-title">Start<br><span class="fire">Monitoring</span></h1>
+<p class="hero-tag">Registration is roster-gated — your <b>employee / student ID must be approved by your admin</b> first, so every workspace stays private and secure.</p>
+<div class="feature-grid">
+<div class="feature"><div class="fic">&#128225;</div><div><h3>Live Monitoring</h3><p>See what is happening in every branch, right now.</p></div></div>
+<div class="feature"><div class="fic">&#129302;</div><div><h3>AI Chatbot with Avatar</h3><p>Voice questions, spoken answers, your own avatar.</p></div></div>
+<div class="feature"><div class="fic">&#128203;</div><div><h3>Attendance &amp; Fees</h3><p>Your progress and payments, always up to date.</p></div></div>
+<div class="feature"><div class="fic">&#128272;</div><div><h3>Role Management</h3><p>You only ever see what your role allows.</p></div></div>
+</div>
+</section>
+<section class="glass-card">
+<div class="logo"><div class="logo-mark">E</div><h2>Create account</h2></div>
+<p class="sub2">Use the employee / student ID your admin approved.</p>
 {% if error %}<div class="err">{{ error }}</div>{% endif %}
 <form method="post">{% csrf_token %}
 <label>Employee / Student ID</label><input name="person_id" required>
 <label>Choose a username</label><input name="username" required>
 <label>Choose a password</label><input name="password" type="password" required>
-<button type="submit" style="width:100%">Create account</button></form>
-<p class="muted">Already registered? <a href="{% url 'login' %}">Log in</a></p>
-</div>{% endblock %}
+<button type="submit" class="btn-fire">Create account &#8594;</button></form>
+<p class="auth-foot">Already registered? <a href="{% url 'login' %}">Log in</a></p>
+</section>
+</div>
+{% endblock %}
