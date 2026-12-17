@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: edupulse-corporate
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate
+    startCommand: gunicorn edupulse.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.3"
+      - key: DEBUG
+        value: "False"
+      - key: SECRET_KEY
+        generateValue: true
+      # Set these yourself in the Render dashboard (never in code/GitHub):
+      # DATABASE_URL (Neon Postgres), GEMINI_API_KEY, GROQ_API_KEY,
+      # SLACK_WEBHOOK_URL (optional)

@@ -1,0 +1,121 @@
+# EduPulse Corporate — Company Training & Institute Monitoring SaaS
+
+A Django SaaS for companies and institutes: live monitoring of every
+branch, class/session, person and fee in one dashboard, with an AI bot,
+automation alerts, proper role management and strict company/branch data
+isolation. English UI, dark dashboard style.
+
+## Features
+
+- **Roles:** Super Admin, Company Admin, Branch Manager, Trainer,
+  Student/Employee, Guardian. Every user only sees their own company;
+  branch managers only their branch, trainers only their sessions,
+  students only their own records, guardians only their linked student.
+- **Roster-gated registration:** an admin adds approved employee/student
+  IDs to the roster; registration only works with an approved, unclaimed ID.
+- **Live monitoring dashboard:** sessions live now, today's sessions per
+  branch, present/absent, overdue fees, latest alerts. Auto-refreshes.
+- **Sessions & attendance:** course, trainer, branch, room/link, schedule,
+  enrolled students, attendance marking.
+- **People:** progress %, attendance %, overdue fee count per person.
+- **Fees:** due dates, paid/unpaid, overdue list, income collected
+  today / this month.
+- **AI bot:** answers questions from uploaded company documents
+  (pure-Python TF-IDF-lite retrieval + Google Gemini, Groq fallback).
+  Without an API key it answers with the most relevant document excerpts.
+- **Animated AI avatar + voice:** on the AI Bot page, tick the consent
+  box ("This is my photo or I have permission to use it"), click
+  **Change avatar**, and pick a photo from your file manager
+  (JPG/PNG/WEBP/GIF, max 2 MB). The bot then uses that photo as its
+  circular avatar: it floats/bobs while idle, pulses while listening,
+  spins while thinking, and bobs with a sound-wave animation while
+  speaking. **Remove avatar** deletes it. Voice input uses the
+  browser's Web Speech API (Bangla bn-BD or English en-US, mic button);
+  voice reply reads the answer aloud with speech synthesis (toggle +
+  stop button; Bangla answers use a Bangla voice when available).
+  Voice works best in **Chrome**; other browsers may not support
+  speech recognition and will show a clear message. Honest limit: this
+  is an animated photo avatar with motion/wave effects, not realistic
+  video face animation or lip-sync (that needs paid services such as
+  D-ID or HeyGen). No face recognition or face-swap is performed.
+  Avatar files are stored under `media/avatars/`; on Render's free
+  tier the disk is ephemeral, so uploaded avatars reset on redeploy —
+  use object storage (e.g. S3/Cloudinary) for production.
+- **AI daily summary:** one click on the dashboard, built from today's
+  real numbers (AI-polished when a key is set).
+- **Automation alerts:** overdue fees, absent students, sessions starting
+  within an hour, branches with no session today. Optional Slack webhook.
+- **Subscription plans:** Free / Basic / Pro with branch and user limits
+  shown on the Company page (no payment gateway).
+
+## Run locally
+
+```bash
+python -m venv venv
+venv/Scripts/activate        # Windows; on Linux/Mac: source venv/bin/activate
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py seed_demo
+python manage.py runserver
+```
+
+Open http://127.0.0.1:8000/
+
+### Demo logins (password for all: `demo12345`)
+
+| Username | Role |
+|---|---|
+| superadmin | Super Admin (sees all companies) |
+| company_admin | Company Admin |
+| branch_manager | Branch Manager (Main Branch only) |
+| trainer | Trainer |
+| student1 / student2 / student3 | Student |
+| guardian | Guardian (linked to student1) |
+
+Roster ID `S-100` is free: try registering a new account with it.
+
+## Environment variables (Render dashboard only, never in code)
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Neon Postgres connection string |
+| `SECRET_KEY` | Django secret (Render can generate it) |
+| `DEBUG` | `False` in production |
+| `ALLOWED_HOSTS` | e.g. `edupulse-corporate.onrender.com` |
+| `GEMINI_API_KEY` | AI bot main engine |
+| `GROQ_API_KEY` | AI bot fallback |
+| `SLACK_WEBHOOK_URL` | Optional: post new alerts to Slack |
+| `TIME_ZONE` | Default `Asia/Dhaka` |
+
+## Deploy on Render (free) + Neon
+
+1. Push this folder to a GitHub repository.
+2. Create a free Neon Postgres database and copy its connection string.
+3. On Render: **New → Web Service**, connect the GitHub repo.
+   `render.yaml` in this project pre-fills build/start commands.
+4. In the service **Environment** tab add `DATABASE_URL` (Neon string),
+   `GEMINI_API_KEY`, `GROQ_API_KEY`, and optionally `SLACK_WEBHOOK_URL`.
+5. Deploy. Then open the Render **Shell** and run
+   `python manage.py seed_demo` once for demo data, or
+   `python manage.py createsuperuser` for a clean start.
+6. Automation: run `python manage.py run_alerts` on a schedule
+   (or press "Run automation now" on the Alerts page).
+
+## Tests
+
+```bash
+python manage.py test
+```
+
+Covers company isolation, role access, roster registration, attendance,
+overdue-fee alerts, document retrieval without an API key, and live
+session detection.
+
+## Honest limitations
+
+- Document upload is paste-text (no PDF/Word parsing yet).
+- Retrieval is keyword/TF-IDF-lite, not vector embeddings.
+- No real payment gateway for subscriptions or fees.
+- Alerts run when triggered (page button / management command), not on a
+  built-in scheduler; use a cron/pinger for scheduled runs.
+- Free Render instances sleep when idle, so first load can be slow.

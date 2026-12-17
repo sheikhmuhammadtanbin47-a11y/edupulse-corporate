@@ -1,0 +1,5 @@
+Django>=5.1,<6
+gunicorn
+whitenoise
+psycopg[binary]
+dj-database-url
