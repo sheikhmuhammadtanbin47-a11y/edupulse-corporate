@@ -4,30 +4,30 @@
 <h2>Live Monitoring Dashboard</h2>
 <p class="muted">{{ now|date:"d M Y, H:i" }} · page auto-refreshes every 2 minutes</p>
 <div class="grid">
-<div class="card"><div class="big">{{ live|length }}</div><div class="muted">Sessions live now</div></div>
-<div class="card"><div class="big">{{ today_sessions|length }}</div><div class="muted">Sessions today</div></div>
-<div class="card"><div class="big">{{ student_count }}</div><div class="muted">Students / employees</div></div>
-<div class="card"><div class="big">{{ overdue|length }}</div><div class="muted">Overdue fees</div></div>
+<div class="card"><div class="big">{{ live|length }}</div><div class="muted">Training sessions live now</div></div>
+<div class="card"><div class="big">{{ today_sessions|length }}</div><div class="muted">Training sessions today</div></div>
+<div class="card"><div class="big">{{ employee_count }}</div><div class="muted">Employees</div></div>
+<div class="card"><div class="big">{{ overdue|length }}</div><div class="muted">Overdue training billing</div></div>
 </div>
 <div class="card"><h3>Live now</h3>
 {% for s in live %}<p><span class="badge live">LIVE</span> <a href="{% url 'session_detail' s.id %}">{{ s.course.title }}</a>
 · {{ s.branch.name }} · {{ s.trainer.username|default:"no trainer" }} · {{ s.room_or_link }} · ends {{ s.ends_at|date:"H:i" }}</p>
-{% empty %}<p class="muted">No session is live right now.</p>{% endfor %}</div>
+{% empty %}<p class="muted">No training session is live right now.</p>{% endfor %}</div>
 <div class="card"><h3>Branches today</h3><table>
-<tr><th>Branch</th><th>Company</th><th>Sessions today</th><th>Live</th><th>Students</th></tr>
+<tr><th>Branch</th><th>Company</th><th>Training sessions today</th><th>Live</th><th>Employees</th></tr>
 {% for r in branch_rows %}<tr><td>{{ r.branch.name }}</td><td>{{ r.branch.company.name }}</td>
-<td>{{ r.sessions_today }}</td><td>{{ r.live_now }}</td><td>{{ r.students }}</td></tr>
+<td>{{ r.sessions_today }}</td><td>{{ r.live_now }}</td><td>{{ r.employees }}</td></tr>
 {% empty %}<tr><td colspan="5" class="muted">No branches visible.</td></tr>{% endfor %}</table></div>
-<div class="card"><h3>Today's sessions</h3><table>
-<tr><th>Time</th><th>Course</th><th>Branch</th><th>Trainer</th><th>Status</th></tr>
+<div class="card"><h3>Today's training sessions</h3><table>
+<tr><th>Time</th><th>Training Program</th><th>Branch</th><th>Trainer</th><th>Status</th></tr>
 {% for s in today_sessions %}<tr><td>{{ s.starts_at|date:"H:i" }}–{{ s.ends_at|date:"H:i" }}</td>
 <td><a href="{% url 'session_detail' s.id %}">{{ s.course.title }}</a></td><td>{{ s.branch.name }}</td>
 <td>{{ s.trainer.username|default:"-" }}</td>
 <td>{% if s.is_live %}<span class="badge live">LIVE</span>{% else %}{{ s.get_status_display }}{% endif %}</td></tr>
-{% empty %}<tr><td colspan="5" class="muted">No sessions today.</td></tr>{% endfor %}</table></div>
-<div class="card"><h3>Overdue fees</h3>
+{% empty %}<tr><td colspan="5" class="muted">No training sessions today.</td></tr>{% endfor %}</table></div>
+<div class="card"><h3>Overdue training billing</h3>
 {% for f in overdue %}<p><span class="badge warn">OVERDUE</span> {{ f.student.username }} · {{ f.title }} · BDT {{ f.amount_bdt }} · due {{ f.due_date }}</p>
-{% empty %}<p class="muted">No overdue fees.</p>{% endfor %}</div>
+{% empty %}<p class="muted">No overdue training billing.</p>{% endfor %}</div>
 <div class="card"><h3>Latest alerts</h3>
 {% for a in alerts %}<p>{{ a.message }} <span class="muted">{{ a.created_at|date:"d M H:i" }}</span></p>
 {% empty %}<p class="muted">No alerts yet. Open the Alerts page and refresh.</p>{% endfor %}</div>

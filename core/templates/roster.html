@@ -10,7 +10,7 @@
 <form method="post">{% csrf_token %}
 {% if user.is_super %}<label>Company</label><select name="company">
 {% for c in companies %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select>{% endif %}
-<label>Employee / Student ID</label><input name="person_id" required>
+<label>Employee ID</label><input name="person_id" required>
 <label>Full name</label><input name="full_name" required>
 <label>Role</label><select name="role">{% for v,label in roles %}<option value="{{ v }}">{{ label }}</option>{% endfor %}</select>
 <label>Branch</label><select name="branch"><option value="">-</option>

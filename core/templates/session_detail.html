@@ -5,12 +5,12 @@
 Trainer: {{ session.trainer.username|default:"-" }} · {{ session.get_status_display }}</p></div>
 <div class="card"><h3>Attendance</h3>
 <form method="post">{% csrf_token %}<table>
-<tr><th>Student</th><th>ID</th><th>Present</th></tr>
-{% for r in rows %}<tr><td>{{ r.student.get_full_name|default:r.student.username }}</td>
-<td>{{ r.student.person_id }}</td>
-<td>{% if can_mark %}<input type="checkbox" name="present_{{ r.student.id }}" {% if r.present %}checked{% endif %} style="width:auto">
+<tr><th>Employee</th><th>ID</th><th>Present</th></tr>
+{% for r in rows %}<tr><td>{{ r.employee.get_full_name|default:r.employee.username }}</td>
+<td>{{ r.employee.person_id }}</td>
+<td>{% if can_mark %}<input type="checkbox" name="present_{{ r.employee.id }}" {% if r.present %}checked{% endif %} style="width:auto">
 {% else %}{% if r.present %}<span class="badge ok">Present</span>{% else %}<span class="badge warn">Absent</span>{% endif %}{% endif %}</td></tr>
-{% empty %}<tr><td colspan="3" class="muted">No students enrolled.</td></tr>{% endfor %}</table>
-{% if can_mark %}<p><label><input type="checkbox" name="mark_done" style="width:auto"> Mark session as done</label></p>
+{% empty %}<tr><td colspan="3" class="muted">No employees enrolled.</td></tr>{% endfor %}</table>
+{% if can_mark %}<p><label><input type="checkbox" name="mark_done" style="width:auto"> Mark training session as done</label></p>
 <button type="submit">Save attendance</button>{% endif %}</form></div>
 {% endblock %}

@@ -6,6 +6,6 @@
 {% if row.company.plan %}· BDT {{ row.company.plan.price_bdt }}/month ·
 up to {{ row.company.plan.max_branches }} branches ·
 up to {{ row.company.plan.max_users }} users{% endif %}</p>
-<p class="muted">Branches: {{ row.branches }} · Users: {{ row.users }} · Students/employees: {{ row.students }}</p>
+<p class="muted">Branches: {{ row.branches }} · Users: {{ row.users }} · Employees: {{ row.employees }}</p>
 </div>{% empty %}<div class="card">No company assigned to your account.</div>{% endfor %}
 {% endblock %}
