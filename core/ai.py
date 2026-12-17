@@ -102,7 +102,7 @@ def answer_question(question, documents):
                 "documents yet. Please ask an admin to upload a document "
                 "that covers it.")
     context = "\n\n".join(f"[{title}] {chunk}" for title, chunk in hits)
-    prompt = ("You are EduPulse AI, a company training assistant. Answer "
+    prompt = ("You are EduPulse AI, a company training and workforce monitoring assistant. Answer "
               "the question using ONLY the document excerpts below. If "
               "they do not contain the answer, say so clearly.\n\n"
               f"Excerpts:\n{context}\n\nQuestion: {question}")
@@ -120,13 +120,13 @@ def daily_summary_text(stats):
     """stats: dict of real numbers. AI if key set, else clear template."""
     template = (
         "Daily summary for {company} ({date}):\n"
-        "- Sessions today: {sessions_today} ({live_now} live now, "
+        "- Training sessions today: {sessions_today} ({live_now} live now, "
         "{done} done)\n"
         "- Attendance marked: {present} present, {absent} absent\n"
-        "- Fees collected today: BDT {collected_today}; "
-        "overdue fees: {overdue_count} (BDT {overdue_amount})\n"
+        "- Training billing collected today: BDT {collected_today}; "
+        "overdue training billing: {overdue_count} (BDT {overdue_amount})\n"
         "- Open alerts: {alerts}\n"
-        "Priority: follow up overdue fees and absent students first."
+        "Priority: follow up overdue training billing and absent employees first."
     ).format(**stats)
     ai = ask_ai("Rewrite this company daily summary in a short, clear, "
                 "professional tone. Keep every number exactly the same. "

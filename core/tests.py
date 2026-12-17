@@ -21,7 +21,7 @@ R = User.Role
 
 class EduPulseTests(TestCase):
     def setUp(self):
-        self.company = Company.objects.create(name="Alpha Institute")
+        self.company = Company.objects.create(name="Alpha Company")
         self.other = Company.objects.create(name="Beta Company")
         self.main = Branch.objects.create(company=self.company, name="Main")
         self.north = Branch.objects.create(company=self.company, name="North")
@@ -37,13 +37,13 @@ class EduPulseTests(TestCase):
         self.admin = make("alpha_admin", R.COMPANY_ADMIN)
         self.manager = make("main_manager", R.BRANCH_MANAGER, branch=self.main)
         self.trainer = make("trainer1", R.TRAINER, branch=self.main)
-        self.student = make("student_a", R.STUDENT, branch=self.main,
-                            person_id="S-1")
-        self.student2 = make("student_b", R.STUDENT, branch=self.north,
-                             person_id="S-2")
-        self.guardian = make("guardian_a", R.GUARDIAN, branch=self.main,
-                             linked_student=self.student)
-        self.other_student = make("beta_student", R.STUDENT,
+        self.employee = make("employee_a", R.EMPLOYEE, branch=self.main,
+                            person_id="E-1")
+        self.employee2 = make("employee_b", R.EMPLOYEE, branch=self.north,
+                             person_id="E-2")
+        self.team_lead = make("team_lead_a", R.TEAM_LEAD, branch=self.main,
+                             linked_student=self.employee)
+        self.other_employee = make("beta_employee", R.EMPLOYEE,
                                   company=self.other,
                                   branch=self.other_branch, person_id="B-1")
 
@@ -55,56 +55,56 @@ class EduPulseTests(TestCase):
             trainer=self.trainer, room_or_link="Room 1",
             starts_at=now - timedelta(minutes=30),
             ends_at=now + timedelta(minutes=30))
-        self.live_session.students.set([self.student])
+        self.live_session.students.set([self.employee])
         self.future_session = Session.objects.create(
             company=self.company, branch=self.north, course=self.course,
             trainer=self.trainer,
             starts_at=now + timedelta(days=1),
             ends_at=now + timedelta(days=1, hours=2))
-        self.future_session.students.set([self.student2])
+        self.future_session.students.set([self.employee2])
 
     # 1. company isolation
     def test_company_isolation_people(self):
         self.client.force_login(self.admin)
         response = self.client.get(reverse("people"))
-        self.assertContains(response, "student_a")
-        self.assertNotContains(response, "beta_student")
+        self.assertContains(response, "employee_a")
+        self.assertNotContains(response, "beta_employee")
 
     def test_super_admin_sees_all_companies(self):
         self.client.force_login(self.super_admin)
         response = self.client.get(reverse("people"))
-        self.assertContains(response, "student_a")
-        self.assertContains(response, "beta_student")
+        self.assertContains(response, "employee_a")
+        self.assertContains(response, "beta_employee")
 
     # 2. role access
     def test_branch_manager_only_own_branch(self):
         self.client.force_login(self.manager)
         response = self.client.get(reverse("people"))
-        self.assertContains(response, "student_a")
-        self.assertNotContains(response, "student_b")
+        self.assertContains(response, "employee_a")
+        self.assertNotContains(response, "employee_b")
 
-    def test_student_only_own_fees(self):
+    def test_employee_only_own_billing(self):
         Fee.objects.create(company=self.company, branch=self.main,
-                           student=self.student, amount_bdt=1000,
+                           student=self.employee, amount_bdt=1000,
                            due_date=timezone.localdate())
         Fee.objects.create(company=self.company, branch=self.north,
-                           student=self.student2, amount_bdt=2000,
+                           student=self.employee2, amount_bdt=2000,
                            due_date=timezone.localdate())
-        self.client.force_login(self.student)
-        response = self.client.get(reverse("fees"))
+        self.client.force_login(self.employee)
+        response = self.client.get(reverse("billing"))
         self.assertContains(response, "BDT 1000")
         self.assertNotContains(response, "BDT 2000")
 
-    def test_guardian_only_linked_student(self):
-        self.client.force_login(self.guardian)
+    def test_team_lead_only_linked_member(self):
+        self.client.force_login(self.team_lead)
         response = self.client.get(reverse("people"))
-        self.assertContains(response, "student_a")
-        self.assertNotContains(response, "student_b")
-        self.assertNotContains(response, "beta_student")
+        self.assertContains(response, "employee_a")
+        self.assertNotContains(response, "employee_b")
+        self.assertNotContains(response, "beta_employee")
 
     def test_trainer_cannot_see_other_company_session(self):
         other_course = Course.objects.create(
-            company=self.other, title="Beta Secret Course")
+            company=self.other, title="Beta Secret Program")
         beta_session = Session.objects.create(
             company=self.other, branch=self.other_branch,
             course=other_course, starts_at=timezone.now(),
@@ -117,16 +117,16 @@ class EduPulseTests(TestCase):
     # 3. roster registration
     def test_roster_registration_works(self):
         RosterEntry.objects.create(
-            company=self.company, branch=self.main, person_id="S-99",
-            full_name="New Student", role=R.STUDENT)
+            company=self.company, branch=self.main, person_id="E-99",
+            full_name="New Employee", role=R.EMPLOYEE)
         response = self.client.post(reverse("register"), {
-            "person_id": "S-99", "username": "new_student",
+            "person_id": "E-99", "username": "new_employee",
             "password": "secret123"})
         self.assertRedirects(response, reverse("dashboard"))
-        user = User.objects.get(username="new_student")
+        user = User.objects.get(username="new_employee")
         self.assertEqual(user.company, self.company)
-        self.assertEqual(user.role, R.STUDENT)
-        self.assertTrue(RosterEntry.objects.get(person_id="S-99").claimed)
+        self.assertEqual(user.role, R.EMPLOYEE)
+        self.assertTrue(RosterEntry.objects.get(person_id="E-99").claimed)
 
     def test_registration_rejected_without_roster(self):
         response = self.client.post(reverse("register"), {
@@ -140,18 +140,18 @@ class EduPulseTests(TestCase):
         self.client.force_login(self.trainer)
         response = self.client.post(
             reverse("session_detail", args=[self.live_session.id]),
-            {f"present_{self.student.id}": "on"})
+            {f"present_{self.employee.id}": "on"})
         self.assertEqual(response.status_code, 302)
         record = Attendance.objects.get(session=self.live_session,
-                                        student=self.student)
+                                        student=self.employee)
         self.assertTrue(record.present)
-        self.assertEqual(self.student.attendance_percent(), 100)
+        self.assertEqual(self.employee.attendance_percent(), 100)
 
-    # 5. overdue fee alert
-    def test_overdue_fee_alert_generated_once(self):
+    # 5. overdue training billing alert
+    def test_overdue_billing_alert_generated_once(self):
         Fee.objects.create(
-            company=self.company, branch=self.main, student=self.student,
-            title="Monthly fee", amount_bdt=3000,
+            company=self.company, branch=self.main, student=self.employee,
+            title="Monthly training billing", amount_bdt=3000,
             due_date=timezone.localdate() - timedelta(days=3))
         first = generate_alerts(self.company)
         second = generate_alerts(self.company)
@@ -165,7 +165,7 @@ class EduPulseTests(TestCase):
         doc = Document.objects.create(
             company=self.company, title="Refund Policy",
             text=("Refund policy: a full refund is available within the "
-                  "first 7 days of a course. After 14 days there is no "
+                  "first 7 days of a training program. After 14 days there is no "
                   "refund. Contact the branch manager to request one."))
         hits = retrieve("What is the refund policy?", [doc])
         self.assertTrue(hits)
@@ -178,7 +178,7 @@ class EduPulseTests(TestCase):
         Document.objects.create(
             company=self.other, title="Beta Secret",
             text="Beta company secret refund rule is 99 days.")
-        self.client.force_login(self.student)
+        self.client.force_login(self.employee)
         with mock.patch.dict(os.environ, {}, clear=True):
             response = self.client.post(reverse("ai_bot"), {
                 "question": "What is the refund rule?"})
@@ -200,6 +200,26 @@ class EduPulseTests(TestCase):
             response = self.client.post(reverse("dashboard"),
                                         {"action": "summary"})
         self.assertContains(response, "Daily summary")
+
+    # company-based wording: no student/institute language in UI
+    def test_company_based_wording_no_student_language(self):
+        self.assertEqual(R.EMPLOYEE.label, "Employee")
+        self.assertEqual(R.TEAM_LEAD.label, "Team Lead")
+        for name in ("login", "register"):
+            html = self.client.get(reverse(name)).content.decode().lower()
+            self.assertNotIn("student", html)
+            self.assertNotIn("institute", html)
+            self.assertNotIn("guardian", html)
+        self.client.force_login(self.admin)
+        for name in ("dashboard", "people", "billing", "sessions",
+                     "alerts", "ai_bot", "company", "roster"):
+            html = self.client.get(reverse(name)).content.decode().lower()
+            self.assertNotIn("student", html, name)
+            self.assertNotIn("institute", html, name)
+            self.assertNotIn("guardian", html, name)
+        html = self.client.get(reverse("people")).content.decode()
+        self.assertIn("Employees", html)
+        self.assertIn("Team Lead", html)
 
     # 8. login required
     def test_dashboard_requires_login(self):

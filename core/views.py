@@ -39,9 +39,9 @@ def visible_sessions(user):
     qs = scope(qs, user)
     if user.role == R.TRAINER:
         qs = qs.filter(trainer=user)
-    elif user.role == R.STUDENT:
+    elif user.role == R.EMPLOYEE:
         qs = qs.filter(students=user)
-    elif user.role == R.GUARDIAN:
+    elif user.role == R.TEAM_LEAD:
         qs = qs.filter(students=user.linked_student)
     return qs.distinct()
 
@@ -53,10 +53,10 @@ def visible_people(user):
     qs = qs.filter(company_id=user.company_id)
     if user.role == R.BRANCH_MANAGER and user.branch_id:
         qs = qs.filter(branch_id=user.branch_id)
-    elif user.role == R.STUDENT:
+    elif user.role == R.EMPLOYEE:
         qs = qs.filter(id=user.id)
-    elif user.role == R.GUARDIAN:
-        qs = qs.filter(id=user.linked_student_id)
+    elif user.role == R.TEAM_LEAD:
+        qs = qs.filter(id__in=[user.id, user.linked_student_id])
     elif user.role == R.TRAINER:
         qs = qs.filter(enrolled_sessions__trainer=user).distinct()
     return qs
@@ -65,9 +65,9 @@ def visible_people(user):
 def visible_fees(user):
     qs = Fee.objects.select_related("company", "branch", "student")
     qs = scope(qs, user)
-    if user.role == R.STUDENT:
+    if user.role == R.EMPLOYEE:
         qs = qs.filter(student=user)
-    elif user.role == R.GUARDIAN:
+    elif user.role == R.TEAM_LEAD:
         qs = qs.filter(student=user.linked_student)
     elif user.role == R.TRAINER:
         qs = qs.none()
@@ -120,7 +120,7 @@ def dashboard(request):
     fees = visible_fees(user)
     overdue = [f for f in fees.filter(paid=False) if f.is_overdue]
     alerts_qs = scope(Alert.objects.select_related("branch"), user)
-    people = visible_people(user).filter(role=R.STUDENT)
+    people = visible_people(user).filter(role=R.EMPLOYEE)
     branch_rows = []
     branches = Branch.objects.all()
     if not user.is_super:
@@ -133,7 +133,7 @@ def dashboard(request):
             "branch": b,
             "sessions_today": b_sessions.count(),
             "live_now": sum(1 for s in b_sessions if s.is_live),
-            "students": people.filter(branch=b).count(),
+            "employees": people.filter(branch=b).count(),
         })
     summary = ""
     if request.method == "POST" and request.POST.get("action") == "summary":
@@ -157,7 +157,7 @@ def dashboard(request):
     return render(request, "dashboard.html", {
         "today_sessions": today_sessions, "live": live, "overdue": overdue,
         "alerts": alerts_qs[:10], "branch_rows": branch_rows, "summary": summary,
-        "student_count": people.count(),
+        "employee_count": people.count(),
         "now": now,
     })
 
@@ -184,10 +184,10 @@ def sessions_page(request):
             trainer=user if user.role == R.TRAINER else None,
             room_or_link=request.POST.get("room_or_link", ""),
             starts_at=starts, ends_at=ends)
-        student_ids = request.POST.getlist("students")
+        employee_ids = request.POST.getlist("employees")
         session.students.set(User.objects.filter(
-            id__in=student_ids, company=course.company, role=R.STUDENT))
-        messages.success(request, "Session created.")
+            id__in=employee_ids, company=course.company, role=R.EMPLOYEE))
+        messages.success(request, "Training session created.")
         return redirect("sessions")
     courses = scope(Course.objects.all(), user)
     branches = Branch.objects.all()
@@ -196,7 +196,7 @@ def sessions_page(request):
     return render(request, "sessions.html", {
         "sessions": visible_sessions(user).order_by("-starts_at")[:100],
         "courses": courses, "branches": branches,
-        "students": visible_people(user).filter(role=R.STUDENT),
+        "employees": visible_people(user).filter(role=R.EMPLOYEE),
         "can_create": can_manage(user) or user.role == R.TRAINER,
     })
 
@@ -207,18 +207,18 @@ def session_detail(request, session_id):
     session = get_object_or_404(visible_sessions(user), id=session_id)
     if request.method == "POST" and (
             can_manage(user) or session.trainer_id == user.id):
-        for student in session.students.all():
+        for employee in session.students.all():
             Attendance.objects.update_or_create(
-                session=session, student=student,
+                session=session, student=employee,
                 defaults={"present": request.POST.get(
-                    f"present_{student.id}") == "on"})
+                    f"present_{employee.id}") == "on"})
         if request.POST.get("mark_done"):
             session.status = Session.Status.DONE
             session.save(update_fields=["status"])
         messages.success(request, "Attendance saved.")
         return redirect("session_detail", session_id=session.id)
     records = {a.student_id: a.present for a in session.attendance.all()}
-    rows = [{"student": s, "present": records.get(s.id, False)}
+    rows = [{"employee": s, "present": records.get(s.id, False)}
             for s in session.students.all()]
     return render(request, "session_detail.html",
                   {"session": session, "rows": rows,
@@ -226,7 +226,7 @@ def session_detail(request, session_id):
 
 
 @login_required
-def people_page(request):
+def employees_page(request):
     people = visible_people(request.user).order_by("role", "username")
     rows = []
     for p in people:
@@ -238,7 +238,7 @@ def people_page(request):
 
 
 @login_required
-def fees_page(request):
+def billing_page(request):
     user = request.user
     if request.method == "POST" and can_manage(user):
         fee = get_object_or_404(visible_fees(user),
@@ -246,8 +246,8 @@ def fees_page(request):
         fee.paid = True
         fee.paid_at = timezone.now()
         fee.save(update_fields=["paid", "paid_at"])
-        messages.success(request, "Fee marked as paid.")
-        return redirect("fees")
+        messages.success(request, "Training billing marked as paid.")
+        return redirect("billing")
     fees = visible_fees(user)
     today = timezone.localdate()
     month_start = today.replace(day=1)
@@ -320,7 +320,7 @@ def company_page(request):
             "company": c,
             "branches": c.branches.count(),
             "users": c.users.count(),
-            "students": c.users.filter(role=R.STUDENT).count(),
+            "employees": c.users.filter(role=R.EMPLOYEE).count(),
         })
     return render(request, "company.html", {"companies": companies})
 
@@ -344,7 +344,7 @@ def roster_page(request):
             company=company, person_id=request.POST["person_id"].strip(),
             defaults={"branch": branch,
                       "full_name": request.POST["full_name"].strip(),
-                      "role": request.POST.get("role", R.STUDENT)})
+                      "role": request.POST.get("role", R.EMPLOYEE)})
         messages.success(request, "Roster entry added.")
         return redirect("roster")
     entries = RosterEntry.objects.select_related("company", "branch")

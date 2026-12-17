@@ -49,27 +49,28 @@ class User(AbstractUser):
         COMPANY_ADMIN = "company_admin", "Company Admin"
         BRANCH_MANAGER = "branch_manager", "Branch Manager"
         TRAINER = "trainer", "Trainer"
-        STUDENT = "student", "Student/Employee"
-        GUARDIAN = "guardian", "Guardian"
+        EMPLOYEE = "employee", "Employee"
+        TEAM_LEAD = "team_lead", "Team Lead"
 
     role = models.CharField(max_length=20, choices=Role.choices,
-                            default=Role.STUDENT)
+                            default=Role.EMPLOYEE)
     company = models.ForeignKey(Company, null=True, blank=True,
                                 on_delete=models.SET_NULL, related_name="users")
     branch = models.ForeignKey(Branch, null=True, blank=True,
                                on_delete=models.SET_NULL, related_name="users")
     person_id = models.CharField(max_length=50, blank=True,
-                                 help_text="Employee/student ID from the roster")
+                                 help_text="Employee ID from the roster")
     progress_percent = models.PositiveIntegerField(default=0)
     # Animated AI chatbot avatar: the user's own uploaded photo.
     # FileField (not ImageField) keeps dependencies minimal; the
     # upload view validates type/size/magic bytes itself.
     avatar = models.FileField(upload_to="avatars/", null=True, blank=True)
     avatar_consent_at = models.DateTimeField(null=True, blank=True)
-    # Guardian -> the student they may view
+    # Team Lead -> the team member they may view
     linked_student = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.SET_NULL,
-        related_name="guardians")
+        related_name="team_leads",
+        verbose_name="linked team member")
 
     @property
     def is_super(self):
@@ -96,7 +97,7 @@ class RosterEntry(models.Model):
     person_id = models.CharField(max_length=50)
     full_name = models.CharField(max_length=200)
     role = models.CharField(max_length=20, choices=User.Role.choices,
-                            default=User.Role.STUDENT)
+                            default=User.Role.EMPLOYEE)
     claimed = models.BooleanField(default=False)
 
     class Meta:
@@ -107,6 +108,7 @@ class RosterEntry(models.Model):
 
 
 class Course(models.Model):
+    """A company training program."""
     company = models.ForeignKey(Company, on_delete=models.CASCADE,
                                 related_name="courses")
     branch = models.ForeignKey(Branch, null=True, blank=True,
@@ -114,12 +116,16 @@ class Course(models.Model):
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
 
+    class Meta:
+        verbose_name = "training program"
+        verbose_name_plural = "training programs"
+
     def __str__(self):
         return self.title
 
 
 class Session(models.Model):
-    """A class / training session. Live = start <= now <= end."""
+    """A training session. Live = start <= now <= end."""
     class Status(models.TextChoices):
         SCHEDULED = "scheduled", "Scheduled"
         DONE = "done", "Done"
@@ -130,7 +136,8 @@ class Session(models.Model):
     branch = models.ForeignKey(Branch, on_delete=models.CASCADE,
                                related_name="sessions")
     course = models.ForeignKey(Course, on_delete=models.CASCADE,
-                               related_name="sessions")
+                               related_name="sessions",
+                               verbose_name="training program")
     trainer = models.ForeignKey(settings.AUTH_USER_MODEL, null=True,
                                 blank=True, on_delete=models.SET_NULL,
                                 related_name="training_sessions")
@@ -140,10 +147,13 @@ class Session(models.Model):
     status = models.CharField(max_length=20, choices=Status.choices,
                               default=Status.SCHEDULED)
     students = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True,
-                                      related_name="enrolled_sessions")
+                                      related_name="enrolled_sessions",
+                                      verbose_name="employees")
 
     class Meta:
         ordering = ["starts_at"]
+        verbose_name = "training session"
+        verbose_name_plural = "training sessions"
 
     @property
     def is_live(self):
@@ -160,7 +170,8 @@ class Attendance(models.Model):
                                 related_name="attendance")
     student = models.ForeignKey(settings.AUTH_USER_MODEL,
                                 on_delete=models.CASCADE,
-                                related_name="attendance_records")
+                                related_name="attendance_records",
+                                verbose_name="employee")
     present = models.BooleanField(default=False)
     marked_at = models.DateTimeField(auto_now=True)
 
@@ -174,8 +185,9 @@ class Fee(models.Model):
     branch = models.ForeignKey(Branch, null=True, blank=True,
                                on_delete=models.SET_NULL, related_name="fees")
     student = models.ForeignKey(settings.AUTH_USER_MODEL,
-                                on_delete=models.CASCADE, related_name="fees")
-    title = models.CharField(max_length=200, default="Monthly fee")
+                                on_delete=models.CASCADE, related_name="fees",
+                                verbose_name="employee")
+    title = models.CharField(max_length=200, default="Monthly training billing")
     amount_bdt = models.PositiveIntegerField()
     due_date = models.DateField()
     paid = models.BooleanField(default=False)
@@ -183,6 +195,8 @@ class Fee(models.Model):
 
     class Meta:
         ordering = ["due_date"]
+        verbose_name = "training billing"
+        verbose_name_plural = "training billing"
 
     @property
     def is_overdue(self):
@@ -209,9 +223,9 @@ class Document(models.Model):
 class Alert(models.Model):
     class Kind(models.TextChoices):
         ABSENT = "absent", "Absent"
-        OVERDUE_FEE = "overdue_fee", "Overdue fee"
-        SESSION_SOON = "session_soon", "Session starting soon"
-        NO_SESSION = "no_session", "No session today"
+        OVERDUE_FEE = "overdue_fee", "Overdue training billing"
+        SESSION_SOON = "session_soon", "Training session starting soon"
+        NO_SESSION = "no_session", "No training session today"
         INFO = "info", "Info"
 
     company = models.ForeignKey(Company, on_delete=models.CASCADE,

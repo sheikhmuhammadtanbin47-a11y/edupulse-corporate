@@ -47,7 +47,7 @@ def generate_alerts(company=None):
 
     for fee in fees.select_related("company", "branch", "student"):
         add(fee.company, fee.branch, Alert.Kind.OVERDUE_FEE,
-            f"Overdue fee: {fee.student.get_full_name() or fee.student.username} "
+            f"Overdue training billing: {fee.student.get_full_name() or fee.student.username} "
             f"owes BDT {fee.amount_bdt} for {fee.title} "
             f"(due {fee.due_date}).",
             f"fee:{fee.id}:{today}")
@@ -58,7 +58,7 @@ def generate_alerts(company=None):
         trainer = (s.trainer.get_full_name() or s.trainer.username
                    if s.trainer else "no trainer")
         add(s.company, s.branch, Alert.Kind.SESSION_SOON,
-            f"Session starting soon: {s.course.title} at {s.branch.name} "
+            f"Training session starting soon: {s.course.title} at {s.branch.name} "
             f"({s.starts_at:%H:%M}, trainer {trainer}).",
             f"soon:{s.id}")
 
@@ -67,7 +67,7 @@ def generate_alerts(company=None):
             branch=branch, starts_at__date=today).exists()
         if not has_today:
             add(branch.company, branch, Alert.Kind.NO_SESSION,
-                f"No session scheduled today at {branch.name} branch.",
+                f"No training session scheduled today at {branch.name} branch.",
                 f"nosession:{branch.id}:{today}")
 
     # Absent in today's finished/live sessions
