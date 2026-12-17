@@ -4,7 +4,7 @@ from core.alerts import generate_alerts
 
 
 class Command(BaseCommand):
-    help = "Generate automation alerts (overdue fees, absences, sessions)"
+    help = "Generate automation alerts (overdue training billing, absences, training sessions)"
 
     def handle(self, *args, **options):
         new = generate_alerts()
