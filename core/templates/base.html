@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}EduPulse Corporate{% endblock %}</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Arial,sans-serif;background:#07111f;color:#e6f2f8}
+a{color:#22d3ee;text-decoration:none}.layout{display:flex;min-height:100vh}
+.side{width:230px;background:#0b1b2e;padding:20px 14px;flex-shrink:0}
+.side h1{font-size:20px;color:#22d3ee;margin:0 0 4px}.side .sub{color:#8fb3c7;font-size:12px;margin-bottom:20px}
+.side a{display:block;padding:9px 10px;border-radius:8px;color:#dbeafe;margin:2px 0}
+.side a:hover{background:#12314d}.main{flex:1;padding:24px;max-width:1200px}
+.card{background:#0d2138;border:1px solid #16405f;border-radius:14px;padding:18px;margin:0 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+.big{font-size:30px;font-weight:700;color:#22d3ee}.muted{color:#8fb3c7;font-size:13px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid #16405f;font-size:14px}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#16405f}
+.live{background:#7f1d1d;color:#fecaca}.ok{background:#14532d;color:#bbf7d0}.warn{background:#713f12;color:#fde68a}
+input,select,textarea{width:100%;padding:10px;margin:5px 0 12px;border-radius:8px;border:1px solid #16405f;background:#07111f;color:#e6f2f8}
+button{background:#0891b2;color:#fff;border:0;padding:10px 18px;border-radius:8px;cursor:pointer;font-weight:600}
+button:hover{background:#06b6d4}.msg{background:#14532d;padding:10px 14px;border-radius:8px;margin-bottom:14px}
+.err{background:#7f1d1d;padding:10px 14px;border-radius:8px;margin-bottom:14px}
+pre{white-space:pre-wrap;background:#07111f;padding:14px;border-radius:10px}
+@media(max-width:760px){.layout{flex-direction:column}.side{width:100%}}
+</style>
+{% block head %}{% endblock %}
+</head>
+<body>
+{% if user.is_authenticated %}
+<div class="layout">
+<nav class="side">
+<h1>EduPulse</h1><div class="sub">Corporate Monitoring</div>
+<a href="{% url 'dashboard' %}">Live Dashboard</a>
+<a href="{% url 'sessions' %}">Sessions</a>
+<a href="{% url 'people' %}">People</a>
+<a href="{% url 'fees' %}">Fees</a>
+<a href="{% url 'alerts' %}">Alerts</a>
+<a href="{% url 'ai_bot' %}">AI Bot</a>
+<a href="{% url 'documents' %}">Documents</a>
+<a href="{% url 'company' %}">Company &amp; Plan</a>
+<a href="{% url 'roster' %}">Roster</a>
+<div class="muted" style="margin:18px 10px">{{ user.username }}<br>{{ user.get_role_display }}{% if user.company %}<br>{{ user.company.name }}{% endif %}</div>
+<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Log out</button></form>
+</nav>
+<main class="main">
+{% for m in messages %}<div class="msg">{{ m }}</div>{% endfor %}
+{% block content %}{% endblock %}
+</main></div>
+{% else %}
+<main class="main" style="margin:auto;max-width:460px;padding-top:8vh">
+{% block auth %}{% endblock %}
+</main>
+{% endif %}
+</body></html>

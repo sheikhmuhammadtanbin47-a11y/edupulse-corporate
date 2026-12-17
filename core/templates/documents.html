@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block content %}
+<h2>Company Documents (AI knowledge)</h2>
+<div class="card">{% for d in documents %}
+<p><strong>{{ d.title }}</strong> <span class="muted">{{ d.company.name }} · {{ d.created_at|date:"d M Y" }}</span></p>
+{% empty %}<p class="muted">No documents yet.</p>{% endfor %}</div>
+{% if can_manage %}<div class="card"><h3>Add document</h3>
+<form method="post">{% csrf_token %}
+{% if user.is_super %}<label>Company</label><select name="company">
+{% for c in companies %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select>{% endif %}
+<label>Title</label><input name="title" required>
+<label>Document text (paste the full text)</label>
+<textarea name="text" rows="10" required></textarea>
+<button type="submit">Save document</button></form></div>{% endif %}
+{% endblock %}

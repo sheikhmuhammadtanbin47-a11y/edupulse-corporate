@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block content %}
+<h2>Company &amp; Subscription Plan</h2>
+{% for row in companies %}<div class="card">
+<h3>{{ row.company.name }}</h3>
+<p>Plan: <strong>{{ row.company.plan.name|default:"No plan" }}</strong>
+{% if row.company.plan %}· BDT {{ row.company.plan.price_bdt }}/month ·
+up to {{ row.company.plan.max_branches }} branches ·
+up to {{ row.company.plan.max_users }} users{% endif %}</p>
+<p class="muted">Branches: {{ row.branches }} · Users: {{ row.users }} · Students/employees: {{ row.students }}</p>
+</div>{% empty %}<div class="card">No company assigned to your account.</div>{% endfor %}
+{% endblock %}

@@ -1,0 +1,292 @@
+import os
+import shutil
+import tempfile
+from datetime import timedelta
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from .ai import answer_question, retrieve
+from .alerts import generate_alerts
+from .models import (Alert, Attendance, Branch, Company, Course, Document,
+                     Fee, RosterEntry, Session)
+
+User = get_user_model()
+R = User.Role
+
+
+class EduPulseTests(TestCase):
+    def setUp(self):
+        self.company = Company.objects.create(name="Alpha Institute")
+        self.other = Company.objects.create(name="Beta Company")
+        self.main = Branch.objects.create(company=self.company, name="Main")
+        self.north = Branch.objects.create(company=self.company, name="North")
+        self.other_branch = Branch.objects.create(
+            company=self.other, name="Beta Branch")
+
+        def make(username, role, company=self.company, branch=None, **kw):
+            return User.objects.create_user(
+                username=username, password="test12345", role=role,
+                company=company, branch=branch, **kw)
+
+        self.super_admin = make("root", R.SUPER_ADMIN, company=None)
+        self.admin = make("alpha_admin", R.COMPANY_ADMIN)
+        self.manager = make("main_manager", R.BRANCH_MANAGER, branch=self.main)
+        self.trainer = make("trainer1", R.TRAINER, branch=self.main)
+        self.student = make("student_a", R.STUDENT, branch=self.main,
+                            person_id="S-1")
+        self.student2 = make("student_b", R.STUDENT, branch=self.north,
+                             person_id="S-2")
+        self.guardian = make("guardian_a", R.GUARDIAN, branch=self.main,
+                             linked_student=self.student)
+        self.other_student = make("beta_student", R.STUDENT,
+                                  company=self.other,
+                                  branch=self.other_branch, person_id="B-1")
+
+        self.course = Course.objects.create(
+            company=self.company, branch=self.main, title="Python Basics")
+        now = timezone.now()
+        self.live_session = Session.objects.create(
+            company=self.company, branch=self.main, course=self.course,
+            trainer=self.trainer, room_or_link="Room 1",
+            starts_at=now - timedelta(minutes=30),
+            ends_at=now + timedelta(minutes=30))
+        self.live_session.students.set([self.student])
+        self.future_session = Session.objects.create(
+            company=self.company, branch=self.north, course=self.course,
+            trainer=self.trainer,
+            starts_at=now + timedelta(days=1),
+            ends_at=now + timedelta(days=1, hours=2))
+        self.future_session.students.set([self.student2])
+
+    # 1. company isolation
+    def test_company_isolation_people(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("people"))
+        self.assertContains(response, "student_a")
+        self.assertNotContains(response, "beta_student")
+
+    def test_super_admin_sees_all_companies(self):
+        self.client.force_login(self.super_admin)
+        response = self.client.get(reverse("people"))
+        self.assertContains(response, "student_a")
+        self.assertContains(response, "beta_student")
+
+    # 2. role access
+    def test_branch_manager_only_own_branch(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("people"))
+        self.assertContains(response, "student_a")
+        self.assertNotContains(response, "student_b")
+
+    def test_student_only_own_fees(self):
+        Fee.objects.create(company=self.company, branch=self.main,
+                           student=self.student, amount_bdt=1000,
+                           due_date=timezone.localdate())
+        Fee.objects.create(company=self.company, branch=self.north,
+                           student=self.student2, amount_bdt=2000,
+                           due_date=timezone.localdate())
+        self.client.force_login(self.student)
+        response = self.client.get(reverse("fees"))
+        self.assertContains(response, "BDT 1000")
+        self.assertNotContains(response, "BDT 2000")
+
+    def test_guardian_only_linked_student(self):
+        self.client.force_login(self.guardian)
+        response = self.client.get(reverse("people"))
+        self.assertContains(response, "student_a")
+        self.assertNotContains(response, "student_b")
+        self.assertNotContains(response, "beta_student")
+
+    def test_trainer_cannot_see_other_company_session(self):
+        other_course = Course.objects.create(
+            company=self.other, title="Beta Secret Course")
+        beta_session = Session.objects.create(
+            company=self.other, branch=self.other_branch,
+            course=other_course, starts_at=timezone.now(),
+            ends_at=timezone.now() + timedelta(hours=1))
+        self.client.force_login(self.trainer)
+        response = self.client.get(
+            reverse("session_detail", args=[beta_session.id]))
+        self.assertEqual(response.status_code, 404)
+
+    # 3. roster registration
+    def test_roster_registration_works(self):
+        RosterEntry.objects.create(
+            company=self.company, branch=self.main, person_id="S-99",
+            full_name="New Student", role=R.STUDENT)
+        response = self.client.post(reverse("register"), {
+            "person_id": "S-99", "username": "new_student",
+            "password": "secret123"})
+        self.assertRedirects(response, reverse("dashboard"))
+        user = User.objects.get(username="new_student")
+        self.assertEqual(user.company, self.company)
+        self.assertEqual(user.role, R.STUDENT)
+        self.assertTrue(RosterEntry.objects.get(person_id="S-99").claimed)
+
+    def test_registration_rejected_without_roster(self):
+        response = self.client.post(reverse("register"), {
+            "person_id": "NOPE-1", "username": "intruder",
+            "password": "secret123"})
+        self.assertContains(response, "not on the approved roster")
+        self.assertFalse(User.objects.filter(username="intruder").exists())
+
+    # 4. attendance
+    def test_attendance_marking(self):
+        self.client.force_login(self.trainer)
+        response = self.client.post(
+            reverse("session_detail", args=[self.live_session.id]),
+            {f"present_{self.student.id}": "on"})
+        self.assertEqual(response.status_code, 302)
+        record = Attendance.objects.get(session=self.live_session,
+                                        student=self.student)
+        self.assertTrue(record.present)
+        self.assertEqual(self.student.attendance_percent(), 100)
+
+    # 5. overdue fee alert
+    def test_overdue_fee_alert_generated_once(self):
+        Fee.objects.create(
+            company=self.company, branch=self.main, student=self.student,
+            title="Monthly fee", amount_bdt=3000,
+            due_date=timezone.localdate() - timedelta(days=3))
+        first = generate_alerts(self.company)
+        second = generate_alerts(self.company)
+        overdue = Alert.objects.filter(kind=Alert.Kind.OVERDUE_FEE)
+        self.assertEqual(overdue.count(), 1)
+        self.assertTrue(any(a.kind == Alert.Kind.OVERDUE_FEE for a in first))
+        self.assertFalse(any(a.kind == Alert.Kind.OVERDUE_FEE for a in second))
+
+    # 6. document retrieval without API key
+    def test_document_retrieval_answer_without_key(self):
+        doc = Document.objects.create(
+            company=self.company, title="Refund Policy",
+            text=("Refund policy: a full refund is available within the "
+                  "first 7 days of a course. After 14 days there is no "
+                  "refund. Contact the branch manager to request one."))
+        hits = retrieve("What is the refund policy?", [doc])
+        self.assertTrue(hits)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            answer = answer_question("What is the refund policy?", [doc])
+        self.assertIn("refund", answer.lower())
+        self.assertIn("7 days", answer)
+
+    def test_ai_bot_page_scoped_to_company(self):
+        Document.objects.create(
+            company=self.other, title="Beta Secret",
+            text="Beta company secret refund rule is 99 days.")
+        self.client.force_login(self.student)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            response = self.client.post(reverse("ai_bot"), {
+                "question": "What is the refund rule?"})
+        self.assertNotContains(response, "99 days")
+
+    # 7. live session detection
+    def test_live_session_detection(self):
+        self.assertTrue(self.live_session.is_live)
+        self.assertFalse(self.future_session.is_live)
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("dashboard"))
+        self.assertContains(response, "LIVE")
+        self.assertContains(response, "Python Basics")
+
+    def test_dashboard_summary_and_ai_page_load(self):
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("ai_bot")).status_code, 200)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            response = self.client.post(reverse("dashboard"),
+                                        {"action": "summary"})
+        self.assertContains(response, "Daily summary")
+
+    # 8. login required
+    def test_dashboard_requires_login(self):
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login/", response.url)
+
+
+PNG_BYTES = (b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp(prefix="edupulse-test-media-"))
+class AvatarTests(TestCase):
+    """Animated AI avatar: consent, validation, upload, remove."""
+
+    def setUp(self):
+        self.company = Company.objects.create(name="Avatar Co")
+        self.user = User.objects.create_user(
+            username="avatar_user", password="test12345",
+            role=R.COMPANY_ADMIN, company=self.company)
+        self.client.force_login(self.user)
+
+    def tearDown(self):
+        from django.conf import settings
+        shutil.rmtree(settings.MEDIA_ROOT, ignore_errors=True)
+
+    def _png(self, name="me.png"):
+        return SimpleUploadedFile(name, PNG_BYTES, content_type="image/png")
+
+    def test_upload_requires_consent(self):
+        response = self.client.post(reverse("avatar_upload"),
+                                    {"avatar": self._png()}, follow=True)
+        self.assertContains(response, "tick the consent box")
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.avatar)
+
+    def test_upload_rejects_non_image(self):
+        fake = SimpleUploadedFile("evil.png", b"not an image at all",
+                                  content_type="image/png")
+        response = self.client.post(
+            reverse("avatar_upload"),
+            {"avatar": fake, "consent": "on"}, follow=True)
+        self.assertContains(response, "not a JPG, PNG, WEBP or GIF")
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.avatar)
+
+    def test_upload_rejects_oversize(self):
+        big = SimpleUploadedFile(
+            "big.png", PNG_BYTES + b"\x00" * (2 * 1024 * 1024),
+            content_type="image/png")
+        response = self.client.post(
+            reverse("avatar_upload"),
+            {"avatar": big, "consent": "on"}, follow=True)
+        self.assertContains(response, "too large")
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.avatar)
+
+    def test_upload_success_and_remove(self):
+        response = self.client.post(
+            reverse("avatar_upload"),
+            {"avatar": self._png(), "consent": "on"}, follow=True)
+        self.assertContains(response, "Avatar updated")
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.avatar)
+        self.assertIsNotNone(self.user.avatar_consent_at)
+        self.assertTrue(os.path.exists(self.user.avatar.path))
+
+        response = self.client.post(reverse("avatar_remove"), follow=True)
+        self.assertContains(response, "Avatar removed")
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.avatar)
+        self.assertIsNone(self.user.avatar_consent_at)
+
+    def test_ai_page_shows_avatar_and_voice_controls(self):
+        response = self.client.get(reverse("ai_bot"))
+        self.assertContains(response, "Change avatar")
+        self.assertContains(response, "This is my photo or I have "
+                                      "permission to use it")
+        self.assertContains(response, "Voice reply")
+        self.assertContains(response, "micBtn")
+        self.assertContains(response, "SpeechRecognition")
+        self.assertContains(response, "speechSynthesis")
+
+    def test_avatar_upload_requires_login(self):
+        self.client.logout()
+        response = self.client.post(reverse("avatar_upload"),
+                                    {"avatar": self._png(),
+                                     "consent": "on"})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login/", response.url)

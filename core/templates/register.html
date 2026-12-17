@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block auth %}
+<div class="card"><h1 style="color:#22d3ee">Register</h1>
+<p class="muted">Registration is roster-gated: your employee/student ID must be approved by your admin first.</p>
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+<form method="post">{% csrf_token %}
+<label>Employee / Student ID</label><input name="person_id" required>
+<label>Choose a username</label><input name="username" required>
+<label>Choose a password</label><input name="password" type="password" required>
+<button type="submit" style="width:100%">Create account</button></form>
+<p class="muted">Already registered? <a href="{% url 'login' %}">Log in</a></p>
+</div>{% endblock %}

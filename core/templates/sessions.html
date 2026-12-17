@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block content %}
+<h2>Sessions</h2>
+<div class="card"><table>
+<tr><th>When</th><th>Course</th><th>Branch</th><th>Trainer</th><th>Room/Link</th><th>Status</th></tr>
+{% for s in sessions %}<tr><td>{{ s.starts_at|date:"d M H:i" }}–{{ s.ends_at|date:"H:i" }}</td>
+<td><a href="{% url 'session_detail' s.id %}">{{ s.course.title }}</a></td><td>{{ s.branch.name }}</td>
+<td>{{ s.trainer.username|default:"-" }}</td><td>{{ s.room_or_link }}</td>
+<td>{% if s.is_live %}<span class="badge live">LIVE</span>{% else %}{{ s.get_status_display }}{% endif %}</td></tr>
+{% empty %}<tr><td colspan="6" class="muted">No sessions.</td></tr>{% endfor %}</table></div>
+{% if can_create %}<div class="card"><h3>Create session</h3>
+<form method="post">{% csrf_token %}
+<label>Course</label><select name="course">{% for c in courses %}<option value="{{ c.id }}">{{ c.title }} ({{ c.company.name }})</option>{% endfor %}</select>
+<label>Branch</label><select name="branch">{% for b in branches %}<option value="{{ b.id }}">{{ b.company.name }} / {{ b.name }}</option>{% endfor %}</select>
+<label>Room or online link</label><input name="room_or_link">
+<label>Starts at</label><input type="datetime-local" name="starts_at" required>
+<label>Ends at</label><input type="datetime-local" name="ends_at" required>
+<label>Students</label><select name="students" multiple size="6">
+{% for s in students %}<option value="{{ s.id }}">{{ s.username }} ({{ s.person_id }})</option>{% endfor %}</select>
+<button type="submit">Create session</button></form></div>{% endif %}
+{% endblock %}

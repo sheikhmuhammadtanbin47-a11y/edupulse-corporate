@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block content %}
+<h2>Fees &amp; Payments</h2>
+<div class="grid">
+<div class="card"><div class="big">BDT {{ collected_today }}</div><div class="muted">Collected today</div></div>
+<div class="card"><div class="big">BDT {{ collected_month }}</div><div class="muted">Collected this month</div></div>
+<div class="card"><div class="big">{{ overdue|length }}</div><div class="muted">Overdue fees</div></div>
+</div>
+<div class="card"><table>
+<tr><th>Student</th><th>Title</th><th>Amount</th><th>Due</th><th>Status</th><th></th></tr>
+{% for f in fees %}<tr><td>{{ f.student.username }}</td><td>{{ f.title }}</td>
+<td>BDT {{ f.amount_bdt }}</td><td>{{ f.due_date }}</td>
+<td>{% if f.paid %}<span class="badge ok">Paid</span>{% elif f.is_overdue %}<span class="badge warn">Overdue</span>{% else %}<span class="badge">Due</span>{% endif %}</td>
+<td>{% if can_manage and not f.paid %}<form method="post">{% csrf_token %}
+<input type="hidden" name="fee_id" value="{{ f.id }}"><button type="submit">Mark paid</button></form>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="6" class="muted">No fees visible.</td></tr>{% endfor %}
+</table></div>{% endblock %}

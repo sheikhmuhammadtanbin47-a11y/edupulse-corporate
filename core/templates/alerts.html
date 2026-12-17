@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block content %}
+<h2>Alerts</h2>
+<div class="card"><form method="post">{% csrf_token %}
+<button type="submit">Run automation now (check fees, absences, sessions)</button></form>
+<p class="muted">Automation also runs from the command line: <code>python manage.py run_alerts</code></p></div>
+<div class="card">{% for a in alerts %}
+<p><span class="badge">{{ a.get_kind_display }}</span> {{ a.message }}
+<span class="muted">{{ a.created_at|date:"d M Y H:i" }}</span></p>
+{% empty %}<p class="muted">No alerts yet.</p>{% endfor %}</div>
+{% endblock %}

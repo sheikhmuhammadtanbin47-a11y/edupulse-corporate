@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block auth %}
+<div class="card"><h1 style="color:#22d3ee">EduPulse Corporate</h1>
+<p class="muted">Company Training &amp; Institute Monitoring</p>
+{% if form.errors %}<div class="err">Wrong username or password.</div>{% endif %}
+<form method="post">{% csrf_token %}
+<label>Username</label>{{ form.username }}
+<label>Password</label>{{ form.password }}
+<button type="submit" style="width:100%">Log in</button></form>
+<p class="muted">New here? <a href="{% url 'register' %}">Register with your roster ID</a></p>
+</div>{% endblock %}

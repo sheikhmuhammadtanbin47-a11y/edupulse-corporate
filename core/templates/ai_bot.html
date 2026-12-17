@@ -1,0 +1,257 @@
+{% extends "base.html" %}{% block content %}
+<style>
+.bot-head{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.avatar-stage{position:relative;width:104px;height:104px;flex-shrink:0}
+.avatar-ring{position:absolute;inset:0;border-radius:50%;border:3px solid #16405f;transition:border-color .3s,box-shadow .3s}
+.avatar-img{position:absolute;inset:5px;width:calc(100% - 10px);height:calc(100% - 10px);
+  border-radius:50%;object-fit:cover;background:#12314d;
+  animation:avatarFloat 3.6s ease-in-out infinite;transform-origin:50% 85%}
+.avatar-default{display:flex;align-items:center;justify-content:center}
+@keyframes avatarFloat{0%,100%{transform:translateY(0) rotate(-1deg) scale(1)}
+  50%{transform:translateY(-5px) rotate(1deg) scale(1.02)}}
+/* speaking: head bob + ring glow */
+.state-speaking .avatar-img{animation:avatarTalk .38s ease-in-out infinite}
+.state-speaking .avatar-ring{border-color:#22d3ee;box-shadow:0 0 22px rgba(34,211,238,.55)}
+@keyframes avatarTalk{0%,100%{transform:translateY(0) scale(1)}
+  50%{transform:translateY(-4px) scale(1.045)}}
+/* listening: green pulse */
+.state-listening .avatar-ring{border-color:#4ade80;box-shadow:0 0 22px rgba(74,222,128,.55);
+  animation:ringPulse 1s ease-in-out infinite}
+@keyframes ringPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+/* thinking: amber spin ring */
+.state-thinking .avatar-ring{border-color:#fbbf24;border-top-color:transparent;
+  animation:ringSpin .8s linear infinite}
+@keyframes ringSpin{to{transform:rotate(360deg)}}
+.wave{display:flex;gap:3px;align-items:flex-end;height:22px;margin-top:8px;justify-content:center}
+.wave span{width:5px;height:5px;border-radius:3px;background:#16405f;transition:background .3s}
+.state-speaking .wave span{background:#22d3ee;animation:waveBar .5s ease-in-out infinite}
+.state-listening .wave span{background:#4ade80;animation:waveBar .7s ease-in-out infinite}
+.wave span:nth-child(2){animation-delay:.08s}.wave span:nth-child(3){animation-delay:.16s}
+.wave span:nth-child(4){animation-delay:.24s}.wave span:nth-child(5){animation-delay:.32s}
+.wave span:nth-child(6){animation-delay:.4s}.wave span:nth-child(7){animation-delay:.48s}
+@keyframes waveBar{0%,100%{height:5px}50%{height:21px}}
+.bot-status{font-size:13px;color:#8fb3c7;margin-top:4px}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.controls select{width:auto;margin:0}.controls label{font-size:14px}
+.consent{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:#bcd2dc;margin-top:12px}
+.consent input{width:auto;margin:2px 0 0}
+.chat{display:flex;flex-direction:column;gap:12px;margin:16px 0}
+.bubble{max-width:82%;padding:12px 15px;border-radius:14px;line-height:1.5;white-space:pre-wrap}
+.bubble.user{align-self:flex-end;background:#0891b2;color:#fff;border-bottom-right-radius:4px}
+.bubble.bot{align-self:flex-start;background:#07111f;border:1px solid #16405f;border-bottom-left-radius:4px;
+  display:flex;gap:10px}
+.bubble.bot img,.bubble.bot .mini-default{width:34px;height:34px;border-radius:50%;object-fit:cover;flex-shrink:0}
+.mini-default{background:#12314d;display:flex;align-items:center;justify-content:center}
+.ask-row{display:flex;gap:10px}.ask-row input{flex:1;margin:0}
+.mic-on{background:#b91c1c!important}
+</style>
+
+<h2>AI Bot</h2>
+<div class="card" id="botCard">
+  <div class="bot-head">
+    <div>
+      <div class="avatar-stage" id="avatarStage">
+        <div class="avatar-ring"></div>
+        {% if user.avatar %}
+        <img class="avatar-img" src="{{ user.avatar.url }}" alt="AI bot avatar">
+        {% else %}
+        <div class="avatar-img avatar-default" aria-label="Default AI bot avatar">
+          <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="1.6">
+            <rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M8 4h8"/>
+            <circle cx="9" cy="13" r="1" fill="#22d3ee"/><circle cx="15" cy="13" r="1" fill="#22d3ee"/>
+            <path d="M9 16.5h6"/></svg>
+        </div>
+        {% endif %}
+      </div>
+      <div class="wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    </div>
+    <div>
+      <div style="font-size:19px;font-weight:700">EduPulse AI</div>
+      <div class="bot-status" id="botStatus">Idle — ask me anything about your company documents.</div>
+      <p class="muted">Answers come from documents your admin uploaded
+      (Google Gemini, Groq fallback). Upload your own photo and the bot
+      will use it as its animated avatar, listen to your voice and
+      speak the answer back.</p>
+    </div>
+  </div>
+
+  <form method="post" action="{% url 'avatar_upload' %}" enctype="multipart/form-data" id="avatarForm">
+    {% csrf_token %}
+    <label class="consent">
+      <input type="checkbox" name="consent" id="consentBox">
+      <span>This is my photo or I have permission to use it.</span>
+    </label>
+    <input type="file" name="avatar" id="avatarFile" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+    <div class="controls">
+      <button type="button" id="changeAvatarBtn">Change avatar</button>
+      {% if user.avatar %}
+      <button type="submit" form="removeAvatarForm" style="background:#713f12">Remove avatar</button>
+      {% endif %}
+      <span class="muted">JPG, PNG, WEBP or GIF, max 2 MB.</span>
+    </div>
+  </form>
+  <form method="post" action="{% url 'avatar_remove' %}" id="removeAvatarForm">{% csrf_token %}</form>
+
+  <div class="controls">
+    <button type="button" id="micBtn">🎤 Speak</button>
+    <select id="voiceLang" aria-label="Voice language">
+      <option value="bn-BD">Bangla voice</option>
+      <option value="en-US">English voice</option>
+    </select>
+    <label><input type="checkbox" id="voiceToggle" style="width:auto;margin:0">
+      Voice reply</label>
+    <button type="button" id="stopVoiceBtn" style="background:#713f12">Stop voice</button>
+    {% if answer %}<button type="button" id="speakAnswerBtn">🔊 Speak answer</button>{% endif %}
+  </div>
+  <div class="bot-status" id="voiceNote"></div>
+</div>
+
+{% if question or answer %}
+<div class="chat">
+  {% if question %}<div class="bubble user">{{ question }}</div>{% endif %}
+  {% if answer %}
+  <div class="bubble bot">
+    {% if user.avatar %}<img src="{{ user.avatar.url }}" alt="">
+    {% else %}<span class="mini-default">🤖</span>{% endif %}
+    <span id="answerText">{{ answer }}</span>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+<form method="post" id="askForm">{% csrf_token %}
+<label>Your question</label>
+<div class="ask-row">
+  <input name="question" id="questionInput" value="{{ question }}" required
+    placeholder="e.g. What is the refund policy?">
+  <button type="submit">Ask</button>
+</div>
+</form>
+</div>
+
+<script>
+(function(){
+  var card=document.getElementById('botCard');
+  var status=document.getElementById('botStatus');
+  var note=document.getElementById('voiceNote');
+  var input=document.getElementById('questionInput');
+  var toggle=document.getElementById('voiceToggle');
+  var langSel=document.getElementById('voiceLang');
+
+  function setState(state,text){
+    card.className='card'+(state?' state-'+state:'');
+    if(text) status.textContent=text;
+  }
+
+  // ---- avatar upload: consent first, then file manager ----
+  var consent=document.getElementById('consentBox');
+  var fileInput=document.getElementById('avatarFile');
+  document.getElementById('changeAvatarBtn').addEventListener('click',function(){
+    if(!consent.checked){
+      note.textContent='Please tick the consent box first: this is my photo or I have permission to use it.';
+      consent.focus(); return;
+    }
+    fileInput.click();  // opens the file manager / photo picker
+  });
+  fileInput.addEventListener('change',function(){
+    if(fileInput.files.length){
+      if(fileInput.files[0].size>2*1024*1024){
+        note.textContent='Photo is too large. Maximum size is 2 MB.'; return;
+      }
+      setState('thinking','Uploading your avatar photo...');
+      document.getElementById('avatarForm').submit();
+    }
+  });
+
+  // ---- voice reply (speech synthesis) ----
+  toggle.checked = localStorage.getItem('edupulseVoiceReply')==='1';
+  toggle.addEventListener('change',function(){
+    localStorage.setItem('edupulseVoiceReply', toggle.checked?'1':'0');
+    if(!toggle.checked && window.speechSynthesis) speechSynthesis.cancel();
+  });
+  function stripMarkdown(t){
+    return t.replace(/[*_`#>]/g,'').replace(/\[(.*?)\]\(.*?\)/g,'$1')
+            .replace(/\s+/g,' ').trim();
+  }
+  function speak(text){
+    if(!('speechSynthesis' in window)){
+      note.textContent='Voice reply is not supported in this browser. Please use Chrome.';
+      return;
+    }
+    speechSynthesis.cancel();
+    var clean=stripMarkdown(text);
+    if(!clean) return;
+    var utter=new SpeechSynthesisUtterance(clean);
+    var isBangla=/[\u0980-\u09FF]/.test(clean);
+    utter.lang=isBangla?'bn-BD':langSel.value;
+    var voices=speechSynthesis.getVoices();
+    var match=voices.filter(function(v){return v.lang===utter.lang;})[0]
+      || voices.filter(function(v){return v.lang.indexOf(utter.lang.slice(0,2))===0;})[0];
+    if(match) utter.voice=match;
+    utter.onstart=function(){setState('speaking','Speaking...');};
+    utter.onend=utter.onerror=function(){
+      setState('','Idle — ask me anything about your company documents.');};
+    speechSynthesis.speak(utter);
+  }
+  document.getElementById('stopVoiceBtn').addEventListener('click',function(){
+    if(window.speechSynthesis) speechSynthesis.cancel();
+    setState('','Idle — ask me anything about your company documents.');
+  });
+  var answerEl=document.getElementById('answerText');
+  var speakBtn=document.getElementById('speakAnswerBtn');
+  if(speakBtn&&answerEl){
+    speakBtn.addEventListener('click',function(){speak(answerEl.textContent);});
+    if(toggle.checked) speak(answerEl.textContent);
+  }
+
+  // ---- voice input (speech recognition) ----
+  var micBtn=document.getElementById('micBtn');
+  var Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!Recognition){
+    micBtn.addEventListener('click',function(){
+      note.textContent='Voice input is not supported in this browser. Please use Chrome.';
+    });
+  }else{
+    var rec=new Recognition();
+    rec.interimResults=true;
+    var listening=false;
+    rec.onresult=function(e){
+      var text='';
+      for(var i=0;i<e.results.length;i++) text+=e.results[i][0].transcript;
+      input.value=text;
+    };
+    rec.onend=function(){
+      listening=false; micBtn.classList.remove('mic-on');
+      micBtn.textContent='🎤 Speak';
+      if(input.value.trim()){
+        setState('thinking','Thinking...');
+        document.getElementById('askForm').submit();
+      }else{
+        setState('','Idle — ask me anything about your company documents.');
+      }
+    };
+    rec.onerror=function(e){
+      listening=false; micBtn.classList.remove('mic-on');
+      micBtn.textContent='🎤 Speak';
+      setState('','Idle — ask me anything about your company documents.');
+      note.textContent='Microphone problem ('+e.error+'). Please allow microphone access and try again.';
+    };
+    micBtn.addEventListener('click',function(){
+      if(listening){rec.stop();return;}
+      rec.lang=langSel.value;
+      try{rec.start();}catch(err){return;}
+      listening=true; micBtn.classList.add('mic-on');
+      micBtn.textContent='⏹ Stop listening';
+      setState('listening','Listening... speak now.');
+    });
+  }
+
+  // ---- thinking state while waiting for the answer ----
+  document.getElementById('askForm').addEventListener('submit',function(){
+    if(window.speechSynthesis) speechSynthesis.cancel();
+    setState('thinking','Thinking...');
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,24 @@
+from django.contrib.auth import views as auth_views
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("", views.dashboard, name="dashboard"),
+    path("login/", auth_views.LoginView.as_view(
+        template_name="login.html"), name="login"),
+    path("logout/", auth_views.LogoutView.as_view(), name="logout"),
+    path("register/", views.register, name="register"),
+    path("sessions/", views.sessions_page, name="sessions"),
+    path("sessions/<int:session_id>/", views.session_detail,
+         name="session_detail"),
+    path("people/", views.people_page, name="people"),
+    path("fees/", views.fees_page, name="fees"),
+    path("alerts/", views.alerts_page, name="alerts"),
+    path("documents/", views.documents_page, name="documents"),
+    path("ai/", views.ai_bot, name="ai_bot"),
+    path("ai/avatar/", views.avatar_upload, name="avatar_upload"),
+    path("ai/avatar/remove/", views.avatar_remove, name="avatar_remove"),
+    path("company/", views.company_page, name="company"),
+    path("roster/", views.roster_page, name="roster"),
+]
