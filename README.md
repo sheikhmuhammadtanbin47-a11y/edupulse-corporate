@@ -86,8 +86,9 @@ Roster ID `E-100` is free: try registering a new account with it.
 | `SECRET_KEY` | Django secret (Render can generate it) |
 | `DEBUG` | `False` in production |
 | `ALLOWED_HOSTS` | e.g. `edupulse-corporate.onrender.com` |
-| `GEMINI_API_KEY` | AI bot main engine |
-| `GROQ_API_KEY` | AI bot fallback |
+| `GEMINI_API_KEY` | **Required** for smart AI answers (Gemini 2.5 Flash) |
+| `GEMINI_MODEL` | Optional model override (default `gemini-2.5-flash`) |
+| `GROQ_API_KEY` | Optional AI backup (Llama 3.3 70B) if Gemini fails |
 | `SLACK_WEBHOOK_URL` | Optional: post new alerts to Slack |
 | `TIME_ZONE` | Default `Asia/Dhaka` |
 

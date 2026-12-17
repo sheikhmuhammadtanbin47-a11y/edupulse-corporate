@@ -26,8 +26,8 @@
 ১১. Service তৈরি হলে **Environment** tab-এ যাও, **Edit**-এ click করো,
     তারপর এইগুলো একটা একটা করে যোগ করো:
     - `DATABASE_URL` → Neon-এর connection stringটা paste করো
-    - `GEMINI_API_KEY` → তোমার Gemini key paste করো
-    - `GROQ_API_KEY` → তোমার Groq key paste করো
+    - `GEMINI_API_KEY` → তোমার Gemini key paste করো (smart AI উত্তরের জন্য এটা লাগবেই)
+    - `GROQ_API_KEY` → তোমার Groq key paste করো (backup, না দিলেও চলবে)
     - `DEBUG` → `False` লেখো
 ১২. **Save, rebuild, and deploy**-এ click করো। এক-দুই মিনিট লাগতে পারে।
 ১৩. **Live** দেখালে site-এর linkটা খোলো। Login page আসার কথা।
