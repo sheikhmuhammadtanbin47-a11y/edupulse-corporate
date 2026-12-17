@@ -153,7 +153,7 @@ def dashboard(request):
             "overdue_amount": sum(f.amount_bdt for f in overdue),
             "alerts": alerts_qs.filter(is_read=False).count(),
         }
-        summary = daily_summary_text(stats)
+        summary = daily_summary_text(stats, build_company_context(user))
     return render(request, "dashboard.html", {
         "today_sessions": today_sessions, "live": live, "overdue": overdue,
         "alerts": alerts_qs[:10], "branch_rows": branch_rows, "summary": summary,
@@ -295,18 +295,97 @@ def documents_page(request):
                    "companies": scoped_companies(user)})
 
 
+def build_company_context(user):
+    """Compact live-data block for the AI bot, strictly role-scoped.
+
+    Uses the same visible_* helpers as the pages, so a branch manager
+    only gets their branch, an employee only their own records, etc.
+    """
+    today = timezone.localdate()
+    now = timezone.localtime()
+    lines = []
+    company_name = user.company.name if user.company else "All companies"
+    lines.append(f"Company scope: {company_name}; user role: "
+                 f"{user.get_role_display()}; date: {today.isoformat()}; "
+                 f"time now: {now:%H:%M}")
+    sessions = visible_sessions(user).filter(starts_at__date=today)\
+        .order_by("starts_at")
+    live, upcoming, done = [], [], []
+    for s in sessions:
+        label = (f"{s.course.title} at {s.branch.name}, "
+                 f"{timezone.localtime(s.starts_at):%H:%M}-"
+                 f"{timezone.localtime(s.ends_at):%H:%M}"
+                 + (f", trainer {s.trainer.username}" if s.trainer else "")
+                 + (f", {s.room_or_link}" if s.room_or_link else ""))
+        if s.is_live:
+            live.append(label)
+        elif s.status == Session.Status.DONE:
+            done.append(label)
+        elif s.starts_at > timezone.now():
+            upcoming.append(label)
+    lines.append("Training sessions LIVE NOW: "
+                 + ("; ".join(live) if live else "none"))
+    lines.append("Training sessions upcoming today: "
+                 + ("; ".join(upcoming) if upcoming else "none"))
+    lines.append(f"Training sessions done today: {len(done)}")
+    att = Attendance.objects.filter(
+        session__in=sessions).select_related("student", "session__course")
+    absent = [f"{a.student.username} ({a.session.course.title})"
+              for a in att if not a.present]
+    present_count = sum(1 for a in att if a.present)
+    lines.append(f"Attendance today: {present_count} present, "
+                 f"{len(absent)} absent"
+                 + (". Absent employees: " + ", ".join(absent)
+                    if absent else ""))
+    fees = visible_fees(user)
+    overdue = [f for f in fees.filter(paid=False) if f.is_overdue]
+    if overdue:
+        items = ", ".join(
+            f"{f.student.username} BDT {f.amount_bdt} "
+            f"(due {f.due_date.isoformat()}, {f.title})" for f in overdue)
+        lines.append(f"Overdue training billing: {len(overdue)} item(s), "
+                     f"total BDT {sum(f.amount_bdt for f in overdue)}. "
+                     f"Who owes: {items}")
+    else:
+        lines.append("Overdue training billing: none")
+    employees = visible_people(user).filter(role=R.EMPLOYEE)
+    if employees.exists():
+        progress = ", ".join(
+            f"{e.username} {e.progress_percent}%"
+            for e in employees.order_by("progress_percent")[:15])
+        lines.append(f"Employees in scope: {employees.count()}. "
+                     f"Training progress (lowest first): {progress}")
+    alerts = scope(Alert.objects.select_related("branch"), user)\
+        .filter(is_read=False)
+    lines.append(f"Open alerts: {alerts.count()}"
+                 + (". Latest: " + "; ".join(a.message for a in alerts[:5])
+                    if alerts.exists() else ""))
+    return "\n".join(lines)
+
+
 @login_required
 def ai_bot(request):
     user = request.user
     answer = ""
     question = ""
     if request.method == "POST":
+        if request.POST.get("action") == "clear":
+            request.session.pop("ai_history", None)
+            return redirect("ai_bot")
         question = request.POST.get("question", "").strip()
         docs = Document.objects.all()
         if not user.is_super:
             docs = docs.filter(company_id=user.company_id)
         if question:
-            answer = answer_question(question, list(docs))
+            history = request.session.get("ai_history", [])
+            answer = answer_question(
+                question, list(docs),
+                company_context=build_company_context(user),
+                history=history)
+            history = (history + [
+                {"role": "user", "text": question},
+                {"role": "assistant", "text": answer}])[-12:]
+            request.session["ai_history"] = history
     return render(request, "ai_bot.html",
                   {"answer": answer, "question": question})
 

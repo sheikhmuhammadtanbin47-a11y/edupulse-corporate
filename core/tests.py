@@ -310,3 +310,116 @@ class AvatarTests(TestCase):
                                      "consent": "on"})
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login/", response.url)
+
+
+class AIUpgradeTests(TestCase):
+    """Gemini 2.5 brain: fallback chain, language, live data, history."""
+
+    def setUp(self):
+        self.company = Company.objects.create(name="Alpha Company")
+        self.other = Company.objects.create(name="Beta Company")
+        self.main = Branch.objects.create(company=self.company, name="Main")
+        self.other_branch = Branch.objects.create(
+            company=self.other, name="Beta Branch")
+        self.admin = User.objects.create_user(
+            username="alpha_admin", password="secret123",
+            role=R.COMPANY_ADMIN, company=self.company)
+        self.employee = User.objects.create_user(
+            username="employee_a", password="secret123", role=R.EMPLOYEE,
+            company=self.company, branch=self.main, progress_percent=40)
+        self.beta_employee = User.objects.create_user(
+            username="beta_employee", password="secret123", role=R.EMPLOYEE,
+            company=self.other, branch=self.other_branch)
+        course = Course.objects.create(company=self.company,
+                                       title="Python Basics")
+        now = timezone.now()
+        self.live = Session.objects.create(
+            company=self.company, branch=self.main, course=course,
+            starts_at=now - timedelta(minutes=10),
+            ends_at=now + timedelta(minutes=50))
+        self.live.students.set([self.employee])
+        Attendance.objects.create(session=self.live,
+                                  student=self.employee, present=False)
+        Fee.objects.create(
+            company=self.company, branch=self.main, student=self.employee,
+            amount_bdt=3000,
+            due_date=timezone.localdate() - timedelta(days=2))
+        Fee.objects.create(
+            company=self.other, branch=self.other_branch,
+            student=self.beta_employee, amount_bdt=9999,
+            due_date=timezone.localdate() - timedelta(days=2))
+
+    def test_gemini_fallback_order_and_config(self):
+        from . import ai
+        calls = []
+
+        def fake_post(url, payload, headers, timeout=30):
+            calls.append((url, payload))
+            if "gemini-2.5-flash" in url:
+                raise RuntimeError("quota")
+            if "gemini-2.0-flash" in url:
+                raise RuntimeError("quota")
+            return {"choices": [{"message": {"content": "groq answer"}}]}
+
+        env = {"GEMINI_API_KEY": "test-gemini", "GROQ_API_KEY": "test-groq"}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(ai, "_post_json", fake_post):
+            result = ai.ask_ai("hello")
+        self.assertEqual(result, "groq answer")
+        self.assertIn("gemini-2.5-flash", calls[0][0])
+        self.assertIn("gemini-2.0-flash", calls[1][0])
+        self.assertIn("groq.com", calls[2][0])
+        self.assertEqual(calls[0][1]["generationConfig"]["temperature"], 0.4)
+        self.assertEqual(
+            calls[0][1]["generationConfig"]["maxOutputTokens"], 800)
+
+    def test_system_prompt_language_and_no_invent(self):
+        from . import ai
+        self.assertIn("Banglish", ai.SYSTEM_PROMPT)
+        self.assertIn("Bangla script", ai.SYSTEM_PROMPT)
+        self.assertIn("Never invent", ai.SYSTEM_PROMPT)
+        self.assertEqual(ai.detect_language("ajke ke absent?"), "bn")
+        self.assertEqual(ai.detect_language("আজকে কে absent?"), "bn")
+        self.assertEqual(ai.detect_language("Who is absent today?"), "en")
+
+    def test_company_context_live_data_and_isolation(self):
+        from .views import build_company_context
+        context = build_company_context(self.admin)
+        self.assertIn("LIVE NOW", context)
+        self.assertIn("Python Basics", context)
+        self.assertIn("employee_a", context)       # absent + overdue
+        self.assertIn("BDT 3000", context)
+        self.assertNotIn("beta_employee", context)  # other company
+        self.assertNotIn("9999", context)
+
+    def test_history_passed_to_gemini(self):
+        from . import ai
+        captured = {}
+
+        def fake_post(url, payload, headers, timeout=30):
+            captured.update(payload)
+            return {"candidates": [{"content": {"parts": [
+                {"text": "follow-up answer"}]}}]}
+
+        history = [{"role": "user", "text": "ajke ke absent?"},
+                   {"role": "assistant", "text": "employee_a absent."}]
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"},
+                             clear=True), \
+                mock.patch.object(ai, "_post_json", fake_post):
+            result = ai.ask_ai("tar fee koto baki?", history=history)
+        self.assertEqual(result, "follow-up answer")
+        roles = [c["role"] for c in captured["contents"]]
+        self.assertEqual(roles, ["user", "model", "user"])
+        self.assertIn("employee_a absent",
+                      captured["contents"][1]["parts"][0]["text"])
+
+    def test_no_key_answer_uses_company_data(self):
+        self.client.force_login(self.admin)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            response = self.client.post(reverse("ai_bot"), {
+                "question": "ajke kar fee baki?"})
+        self.assertContains(response, "employee_a")
+        self.assertContains(response, "3000")
+        self.assertNotContains(response, "9999")
+        # conversation memory stored in session
+        self.assertEqual(len(self.client.session["ai_history"]), 2)
