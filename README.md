@@ -17,12 +17,29 @@ isolation. English UI, dark dashboard style.
 - **Live monitoring dashboard:** training sessions live now, today's
   training sessions per branch, present/absent, overdue training
   billing, latest alerts. Auto-refreshes.
-- **Training sessions & attendance:** training program, trainer,
-  branch, room/link, schedule, enrolled employees, attendance marking.
-- **Employees:** progress %, attendance %, overdue training billing
-  count per employee.
-- **Training billing:** due dates, paid/unpaid, overdue list, income collected
-  today / this month.
+- **Training sessions & self check-in attendance:** training program,
+  trainer, branch, room/link, schedule, enrolled employees. Employees
+  tap **Check in** themselves when they arrive (open 30 minutes before
+  start until end, enrolled employees only, no duplicates); the
+  trainer/admin sees live who arrived and at what time, and can still
+  correct mistakes. Sessions complete automatically when their end
+  time passes — no manual completion step.
+- **Employees:** progress % (auto-updated from attended / completed
+  sessions), attendance %, overdue training billing count per employee.
+- **Training billing & simple payment confirmation:** due dates,
+  overdue list, income collected today / this month. An employee who
+  paid by bKash/Nagad/bank submits the transaction ID; the status
+  shows **Pending verification** instantly, the admin verifies with
+  one tap, and it shows **Paid** everywhere with a notification to the
+  employee. No payment gateway is connected — verification is the
+  admin checking the transaction ID. An optional secret-protected
+  webhook (`PAYMENT_WEBHOOK_SECRET`, POST `/payments/webhook/`) is
+  ready if a real gateway is added later.
+- **Tasks:** admin/manager/trainer assigns work to a specific
+  employee (title, description, deadline, priority). The employee
+  sees **My Tasks** and marks In Progress / Done themselves; the
+  dashboard and Employees page update automatically, overdue tasks
+  raise alerts, and the AI bot knows open/overdue tasks.
 - **AI bot:** answers questions from uploaded company documents
   (pure-Python TF-IDF-lite retrieval + Google Gemini, Groq fallback).
   Without an API key it answers with the most relevant document excerpts.
@@ -94,6 +111,7 @@ Roster ID `E-100` is free: try registering a new account with it.
 | `MISTRAL_API_KEY` | Optional free AI backup 4: Mistral Small (key from console.mistral.ai) |
 | `GROQ_MODEL` / `CEREBRAS_MODEL` / `OPENROUTER_MODEL` / `MISTRAL_MODEL` | Optional model overrides for the backups |
 | `SLACK_WEBHOOK_URL` | Optional: post new alerts to Slack |
+| `PAYMENT_WEBHOOK_SECRET` | Optional: secret for the future payment-gateway webhook |
 | `TIME_ZONE` | Default `Asia/Dhaka` |
 
 ## Deploy on Render (free) + Neon
@@ -128,7 +146,10 @@ training-session detection, and company-based wording in rendered pages.
 
 - Document upload is paste-text (no PDF/Word parsing yet).
 - Retrieval is keyword/TF-IDF-lite, not vector embeddings.
-- No real payment gateway for subscriptions or training billing.
+- No real payment gateway: payment confirmation is employee submits
+  transaction ID -> admin verifies. A gateway (bKash merchant /
+  SSLCommerz) would need a merchant account; the webhook stub is
+  ready for it.
 - Alerts run when triggered (page button / management command), not on a
   built-in scheduler; use a cron/pinger for scheduled runs.
 - Free Render instances sleep when idle, so first load can be slow.
