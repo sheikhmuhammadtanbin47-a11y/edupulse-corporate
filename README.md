@@ -82,7 +82,17 @@ python manage.py runserver
 
 Open http://127.0.0.1:8000/
 
-### Demo logins (password for all: `demo12345`)
+### Demo logins
+
+The demo password is **not** in this repo. It is set with the
+`DEMO_PASSWORD` environment variable (Render dashboard →
+Environment; locally, set it in your shell before seeding). Every
+`seed_demo` run creates/updates all demo users with that password,
+so to change it: edit `DEMO_PASSWORD` on Render and redeploy (the
+build runs `seed_demo`). Never share the value in chat, GitHub or
+screenshots. Without `DEMO_PASSWORD`, seeding only uses a public
+local-dev default for brand-new users and logs a warning — never
+run that way on a public site.
 
 | Username | Role |
 |---|---|
@@ -112,6 +122,7 @@ Roster ID `E-100` is free: try registering a new account with it.
 | `GROQ_MODEL` / `CEREBRAS_MODEL` / `OPENROUTER_MODEL` / `MISTRAL_MODEL` | Optional model overrides for the backups |
 | `SLACK_WEBHOOK_URL` | Optional: post new alerts to Slack |
 | `PAYMENT_WEBHOOK_SECRET` | Optional: secret for the future payment-gateway webhook |
+| `DEMO_PASSWORD` | Password for all demo logins, applied on every `seed_demo` run. Set only in Render Environment, never share. Change it + redeploy to rotate demo logins |
 | `TIME_ZONE` | Default `Asia/Dhaka` |
 
 ## Deploy on Render (free) + Neon
@@ -121,6 +132,7 @@ Roster ID `E-100` is free: try registering a new account with it.
 3. On Render: **New → Web Service**, connect the GitHub repo.
    `render.yaml` in this project pre-fills build/start commands.
 4. In the service **Environment** tab add `DATABASE_URL` (Neon string),
+   `DEMO_PASSWORD` (your own demo-login password, never shared),
    `GEMINI_API_KEY`, any of the optional free backup keys
    (`GROQ_API_KEY`, `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY`,
    `MISTRAL_API_KEY`), and optionally `SLACK_WEBHOOK_URL`.

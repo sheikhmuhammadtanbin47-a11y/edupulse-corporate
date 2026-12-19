@@ -32,6 +32,7 @@
     - `OPENROUTER_API_KEY` → OpenRouter key paste করো (free backup ৩, key পাবে openrouter.ai-এ; না দিলেও চলবে)
     - `MISTRAL_API_KEY` → Mistral key paste করো (free backup ৪, key পাবে console.mistral.ai-এ; না দিলেও চলবে)
     - AI-এর ক্রম: Gemini → Groq → Cerebras → OpenRouter → Mistral। যেটার key দেবে না, সেটা নিজে নিজে বাদ যাবে
+    - `DEMO_PASSWORD` → demo login-এর password নিজে বেছে লেখো। এটা কাউকে বলবে না, chat-এও পাঠাবে না
     - `DEBUG` → `False` লেখো
 ১২. **Save, rebuild, and deploy**-এ click করো। এক-দুই মিনিট লাগতে পারে।
 ১৩. **Live** দেখালে site-এর linkটা খোলো। Login page আসার কথা।
@@ -43,7 +44,11 @@
 ১৬. এবার site-এ login করো। Demo loginগুলো:
     - `superadmin`, `company_admin`, `branch_manager`, `trainer`,
       `employee1`, `team_lead`
-    - সবার password: `demo12345`
+    - সবার password: Render-এর Environment-এ তুমি `DEMO_PASSWORD`-এ
+      যেটা বসিয়েছো সেটাই। ওটা এখানে লেখা নেই, কাউকে বলবেও না।
+      Password বদলাতে চাইলে Render-এ `DEMO_PASSWORD` বদলে
+      **Save, rebuild, and deploy** করলেই সব demo login-এর
+      password বদলে যাবে।
 ১৭. Login-এর পর dashboard-এ live training session, branch, training billing, alert সব দেখবে।
     AI Bot page-এ গিয়ে জিজ্ঞেস করো: "What is the refund policy?"
 
@@ -51,8 +56,8 @@
 
 - সব গোপন key শুধু Render-এর Environment-এ থাকবে।
   Chat-এ, GitHub-এ, code-এ কখনো key লিখবে না।
-- Demo password সবার জানা, তাই আসল ব্যবহারের আগে demo userদের
-  password বদলে নিও বা মুছে দিও।
+- Demo password শুধু Render-এর `DEMO_PASSWORD`-এ থাকবে।
+  আসল ব্যবহারের আগে ওটা বদলে নিও, আর demo user লাগলে মুছে দিও।
 - Free Render ঘুমিয়ে থাকে, তাই প্রথমবার site খুলতে একটু সময় লাগতে পারে।
 - কোথাও আটকে গেলে screenshot পাঠাও, আমি পরের clickটা বলে দেব।
   তবে key বা password-এর screenshot পাঠাবে না।
