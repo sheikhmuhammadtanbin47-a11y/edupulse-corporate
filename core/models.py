@@ -161,6 +161,29 @@ class Session(models.Model):
         return (self.status == self.Status.SCHEDULED
                 and self.starts_at <= now <= self.ends_at)
 
+    @property
+    def is_completed(self):
+        """Auto-completed once the end time passes (unless cancelled)."""
+        return (self.status == self.Status.DONE
+                or (self.status == self.Status.SCHEDULED
+                    and self.ends_at < timezone.now()))
+
+    @property
+    def display_status(self):
+        if self.is_live:
+            return "Live"
+        if self.is_completed:
+            return "Completed"
+        return self.get_status_display()
+
+    @property
+    def check_in_open(self):
+        """Self check-in window: 30 min before start until end."""
+        from datetime import timedelta
+        now = timezone.now()
+        return (self.status == self.Status.SCHEDULED
+                and self.starts_at - timedelta(minutes=30) <= now <= self.ends_at)
+
     def __str__(self):
         return f"{self.course.title} @ {self.branch.name} {self.starts_at:%Y-%m-%d %H:%M}"
 
@@ -174,6 +197,9 @@ class Attendance(models.Model):
                                 verbose_name="employee")
     present = models.BooleanField(default=False)
     marked_at = models.DateTimeField(auto_now=True)
+    checked_in_at = models.DateTimeField(null=True, blank=True)
+    self_check_in = models.BooleanField(
+        default=False, help_text="Employee checked in themselves")
 
     class Meta:
         unique_together = ("session", "student")
@@ -192,6 +218,14 @@ class Fee(models.Model):
     due_date = models.DateField()
     paid = models.BooleanField(default=False)
     paid_at = models.DateTimeField(null=True, blank=True)
+    # Simple payment confirmation flow (no gateway): employee submits
+    # method + transaction ID -> Pending verification -> admin verifies
+    # -> Paid everywhere.
+    payment_method = models.CharField(max_length=20, blank=True, choices=[
+        ("bkash", "bKash"), ("nagad", "Nagad"), ("bank", "Bank"),
+        ("cash", "Cash"), ("gateway", "Gateway")])
+    transaction_id = models.CharField(max_length=100, blank=True)
+    payment_submitted_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["due_date"]
@@ -201,6 +235,20 @@ class Fee(models.Model):
     @property
     def is_overdue(self):
         return not self.paid and self.due_date < timezone.localdate()
+
+    @property
+    def is_pending_verification(self):
+        return not self.paid and self.payment_submitted_at is not None
+
+    @property
+    def status_label(self):
+        if self.paid:
+            return "Paid"
+        if self.is_pending_verification:
+            return "Pending verification"
+        if self.is_overdue:
+            return "Overdue"
+        return "Due"
 
     def __str__(self):
         return f"{self.student.username} {self.title} {self.amount_bdt}"
@@ -226,12 +274,19 @@ class Alert(models.Model):
         OVERDUE_FEE = "overdue_fee", "Overdue training billing"
         SESSION_SOON = "session_soon", "Training session starting soon"
         NO_SESSION = "no_session", "No training session today"
+        PAYMENT = "payment", "Payment"
+        TASK = "task", "Task"
+        CHECK_IN = "check_in", "Check-in"
         INFO = "info", "Info"
 
     company = models.ForeignKey(Company, on_delete=models.CASCADE,
                                 related_name="alerts")
     branch = models.ForeignKey(Branch, null=True, blank=True,
                                on_delete=models.SET_NULL, related_name="alerts")
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.CASCADE, related_name="notifications",
+        help_text="Set for personal notifications (e.g. payment verified)")
     kind = models.CharField(max_length=20, choices=Kind.choices,
                             default=Kind.INFO)
     message = models.CharField(max_length=500)
@@ -244,3 +299,48 @@ class Alert(models.Model):
 
     def __str__(self):
         return self.message
+
+
+class Task(models.Model):
+    """Work assigned to an employee; employee updates the status."""
+    class Status(models.TextChoices):
+        TODO = "todo", "To Do"
+        IN_PROGRESS = "in_progress", "In Progress"
+        DONE = "done", "Done"
+
+    class Priority(models.TextChoices):
+        LOW = "low", "Low"
+        NORMAL = "normal", "Normal"
+        HIGH = "high", "High"
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE,
+                                related_name="tasks")
+    branch = models.ForeignKey(Branch, null=True, blank=True,
+                               on_delete=models.SET_NULL, related_name="tasks")
+    employee = models.ForeignKey(settings.AUTH_USER_MODEL,
+                                 on_delete=models.CASCADE,
+                                 related_name="assigned_tasks")
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="tasks_assigned")
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    deadline = models.DateTimeField(null=True, blank=True)
+    priority = models.CharField(max_length=10, choices=Priority.choices,
+                                default=Priority.NORMAL)
+    status = models.CharField(max_length=15, choices=Status.choices,
+                              default=Status.TODO)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["status", "deadline", "-created_at"]
+
+    @property
+    def is_overdue(self):
+        return (self.status != self.Status.DONE and self.deadline
+                and self.deadline < timezone.now())
+
+    def __str__(self):
+        return f"{self.title} -> {self.employee.username} ({self.status})"

@@ -6,7 +6,8 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from .models import Alert, Branch, Fee, Session
+from .automation import auto_complete_sessions
+from .models import Alert, Branch, Fee, Session, Task
 
 
 def _slack_post(text):
@@ -25,6 +26,7 @@ def _slack_post(text):
 
 def generate_alerts(company=None):
     """Create today's alerts (deduped). Returns list of new alerts."""
+    auto_complete_sessions(company)
     now = timezone.now()
     today = timezone.localdate()
     new_alerts = []
@@ -80,6 +82,18 @@ def generate_alerts(company=None):
                 f"Absent: {rec.student.get_full_name() or rec.student.username} "
                 f"missed {s.course.title} at {s.branch.name} today.",
                 f"absent:{rec.id}")
+
+    overdue_tasks = Task.objects.filter(
+        deadline__lt=now).exclude(status=Task.Status.DONE)
+    if company is not None:
+        overdue_tasks = overdue_tasks.filter(company=company)
+    for task in overdue_tasks.select_related("company", "branch",
+                                             "employee"):
+        add(task.company, task.branch, Alert.Kind.TASK,
+            f"Overdue task: {task.employee.get_full_name() or task.employee.username} "
+            f"has not finished '{task.title}' "
+            f"(deadline {timezone.localtime(task.deadline):%d %b %H:%M}).",
+            f"taskoverdue:{task.id}:{today}")
 
     if new_alerts:
         _slack_post("EduPulse alerts:\n" + "\n".join(
