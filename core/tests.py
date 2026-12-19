@@ -1052,3 +1052,56 @@ class TaskTests(TestCase):
                             employee=self.employee2, title="Secret task")
         self.assertNotIn("Secret task",
                          build_company_context(self.employee))
+
+
+class DemoPasswordTests(TestCase):
+    def seed(self, env):
+        from django.core.management import call_command
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=False):
+            if "DEMO_PASSWORD" not in env:
+                os.environ.pop("DEMO_PASSWORD", None)
+            call_command("seed_demo", stdout=out)
+        return out.getvalue()
+
+    def test_demo_password_env_sets_and_rotates_password(self):
+        # First seed with a private password: old public one must fail.
+        self.seed({"DEMO_PASSWORD": "First-Private-Pass-1"})
+        admin = User.objects.get(username="company_admin")
+        self.assertTrue(admin.check_password("First-Private-Pass-1"))
+        self.assertFalse(admin.check_password("demo12345"))
+        for name in ("superadmin", "branch_manager", "trainer",
+                     "employee1", "employee2", "employee3", "team_lead",
+                     "other_admin"):
+            self.assertTrue(User.objects.get(username=name).check_password(
+                "First-Private-Pass-1"), name)
+        # Login with the old public password fails, new one works.
+        response = self.client.post(reverse("login"), {
+            "username": "company_admin", "password": "demo12345"})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.wsgi_request.user.is_authenticated)
+        response = self.client.post(reverse("login"), {
+            "username": "company_admin",
+            "password": "First-Private-Pass-1"})
+        self.assertEqual(response.status_code, 302)
+        self.client.logout()
+        # Rotating DEMO_PASSWORD + re-seed changes existing users too.
+        self.seed({"DEMO_PASSWORD": "Second-Private-Pass-2"})
+        admin.refresh_from_db()
+        self.assertTrue(admin.check_password("Second-Private-Pass-2"))
+        self.assertFalse(admin.check_password("First-Private-Pass-1"))
+        response = self.client.post(reverse("login"), {
+            "username": "company_admin",
+            "password": "First-Private-Pass-1"})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.wsgi_request.user.is_authenticated)
+
+    def test_seed_without_env_warns_and_keeps_existing_password(self):
+        self.seed({"DEMO_PASSWORD": "Keep-This-Pass-3"})
+        output = self.seed({})
+        self.assertIn("DEMO_PASSWORD", output)
+        self.assertIn("not set", output)
+        admin = User.objects.get(username="company_admin")
+        # Existing password untouched when env var is absent.
+        self.assertTrue(admin.check_password("Keep-This-Pass-3"))
+        self.assertNotIn("Keep-This-Pass-3", output)
