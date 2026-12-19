@@ -5,7 +5,16 @@ student1..3 -> employee1..3, guardian -> team_lead, and the old demo
 institute/company/document/billing wording becomes company wording,
 so a redeploy with seed_demo in the build command refreshes the
 live demo without losing rows.
+
+Demo password: set the DEMO_PASSWORD environment variable (Render
+dashboard only, never in code/GitHub/chat) and every seed run
+creates/updates all demo users with that password, so changing it
+on Render and redeploying rotates the demo logins. Without
+DEMO_PASSWORD, new demo users get the local-dev default and a
+warning is logged; existing passwords are left untouched.
 """
+import logging
+import os
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
@@ -15,9 +24,12 @@ from django.utils import timezone
 from core.models import (Alert, Attendance, Branch, Company, Course, Document,
                          Fee, RosterEntry, Session, SubscriptionPlan)
 
+logger = logging.getLogger(__name__)
 User = get_user_model()
 R = User.Role
-PASSWORD = "demo12345"
+# Local-dev default only, used when DEMO_PASSWORD is not set. On
+# Render, DEMO_PASSWORD must be set so demo logins are not public.
+DEFAULT_PASSWORD = "demo12345"
 
 LEGACY_USERNAMES = {
     "student1": "employee1",
@@ -32,6 +44,19 @@ class Command(BaseCommand):
             "sessions, training billing and company policy document")
 
     def handle(self, *args, **options):
+        demo_password = os.environ.get("DEMO_PASSWORD", "").strip()
+        if demo_password:
+            password = demo_password
+        else:
+            password = DEFAULT_PASSWORD
+            warning = (
+                "DEMO_PASSWORD env var is not set: new demo users get "
+                "the public local-dev default password and existing "
+                "demo passwords are left unchanged. Set DEMO_PASSWORD "
+                "in the Render Environment (never in code/GitHub/chat) "
+                "before using this anywhere public.")
+            logger.warning(warning)
+            self.stdout.write(self.style.WARNING(warning))
         for name, price, branches, users in [
                 ("Free", 0, 1, 20), ("Basic", 1500, 3, 100),
                 ("Pro", 3000, 10, 500)]:
@@ -107,8 +132,11 @@ class Command(BaseCommand):
                 user.first_name = first_name
             user.is_staff = superuser
             user.is_superuser = superuser
-            if created:
-                user.set_password(PASSWORD)
+            if created or demo_password:
+                # With DEMO_PASSWORD set, every seed run rotates all
+                # demo users to it; without it, existing passwords
+                # stay as they are.
+                user.set_password(password)
             user.save()
             return user
 
@@ -252,8 +280,10 @@ class Command(BaseCommand):
                 alert.message = message
                 alert.save(update_fields=["message"])
 
+        source = ("from DEMO_PASSWORD env var" if demo_password
+                  else "local-dev default (DEMO_PASSWORD not set)")
         self.stdout.write(self.style.SUCCESS(
-            "Demo data ready. Logins (password for all: demo12345): "
-            "superadmin, company_admin, branch_manager, trainer, "
-            "employee1, employee2, employee3, team_lead. "
+            f"Demo data ready. Logins (password {source}, never "
+            "printed): superadmin, company_admin, branch_manager, "
+            "trainer, employee1, employee2, employee3, team_lead. "
             "Roster ID E-100 is free to register."))
