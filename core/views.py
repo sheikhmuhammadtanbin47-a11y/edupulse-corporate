@@ -389,7 +389,8 @@ def ai_bot(request):
                 {"role": "assistant", "text": answer}])[-12:]
             request.session["ai_history"] = history
     return render(request, "ai_bot.html",
-                  {"answer": answer, "question": question})
+                  {"answer": answer, "question": question,
+                   "history": request.session.get("ai_history", [])})
 
 
 @login_required

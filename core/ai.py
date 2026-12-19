@@ -1,4 +1,4 @@
-"""EduPulse AI brain: Gemini 2.5 Flash + live company data + RAG-lite.
+"""EduPulse AI brain: Gemini 3.8 Flash + live company data + RAG-lite.
 
 Keys come only from environment variables (GEMINI_API_KEY required for
 the smart answers, GROQ_API_KEY optional backup, GEMINI_MODEL optional
@@ -195,11 +195,37 @@ def _gemini_models():
     override = os.environ.get("GEMINI_MODEL", "").strip()
     override = override.removeprefix("models/").strip()
     models = [override] if override else []
-    for model in ("gemini-2.5-flash", "gemini-2.5-flash-lite",
-                  "gemini-2.0-flash"):
+    # New keys no longer get the 2.x models (live 404 on 2026-12-19:
+    # Google pointed new users at gemini-3.8-flash / 3.5-flash-lite).
+    # Keep 2.5-flash last so older keys that still have it keep working.
+    for model in ("gemini-3.8-flash", "gemini-3.5-flash-lite",
+                  "gemini-2.5-flash"):
         if model not in models:
             models.append(model)
     return models
+
+
+def _thinking_config(model):
+    """Thinking control in the dialect each model family accepts.
+
+    Gemini 3.x Flash models take thinkingLevel (thinkingBudget is the
+    2.5-era control and 0 is rejected on 3.x Flash-Lite); "low" is
+    supported on both 3.8-flash and 3.5-flash-lite ("minimal" is not
+    supported on 3.8-flash). Gemini 2.5 Flash takes thinkingBudget=0
+    to stop thinking tokens eating the whole reply; 2.5 Flash-Lite
+    defaults to no thinking and rejects a 0 budget, so omit it there.
+    Unknown/override models get no thinking config at all.
+    """
+    name = (model or "").lower()
+    match = re.match(r"gemini-(\d+)\.(\d+)-", name)
+    if not match or "flash" not in name:
+        return None
+    major, minor = int(match.group(1)), int(match.group(2))
+    if major >= 3:
+        return {"thinkingLevel": "low"}
+    if (major, minor) == (2, 5) and "lite" not in name:
+        return {"thinkingBudget": 0}
+    return None
 
 
 def _clean_history(history):
@@ -257,7 +283,8 @@ def _extract_gemini_text(data):
         candidate = candidates[0] or {}
         parts = ((candidate.get("content") or {}).get("parts") or [])
         text = "".join(part.get("text", "") for part in parts
-                       if isinstance(part, dict))
+                       if isinstance(part, dict)
+                       and not part.get("thought"))
         if text.strip():
             return text.strip()
         finish = candidate.get("finishReason") or "unknown"
@@ -299,10 +326,13 @@ def ask_ai_with_diagnostics(prompt, history=None, system=SYSTEM_PROMPT):
         for model in _gemini_models():
             generation_config = {"temperature": 0.4,
                                  "maxOutputTokens": 800}
-            if model.startswith("gemini-2.5"):
-                # Prevent thinking tokens from consuming the whole reply.
-                generation_config["thinkingConfig"] = {
-                    "thinkingBudget": 0}
+            thinking = _thinking_config(model)
+            if thinking:
+                generation_config["thinkingConfig"] = thinking
+                if "thinkingLevel" in thinking:
+                    # 3.x thinking tokens count towards the output cap,
+                    # so leave headroom for the actual answer.
+                    generation_config["maxOutputTokens"] = 2048
             payload = {
                 "systemInstruction": {"parts": [{"text": system}]},
                 "contents": contents,

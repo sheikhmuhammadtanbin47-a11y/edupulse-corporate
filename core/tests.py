@@ -306,6 +306,25 @@ class AvatarTests(TestCase):
         self.assertContains(response, "SpeechRecognition")
         self.assertContains(response, "speechSynthesis")
 
+    def test_question_box_clears_and_input_stays_sticky(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            response = self.client.post(reverse("ai_bot"), {
+                "question": "Who is absent today?"})
+        # asked question shows as a chat bubble, box itself is empty
+        self.assertContains(response, "Who is absent today?")
+        self.assertContains(
+            response, 'id="questionInput" value=""')
+        self.assertNotContains(
+            response, 'value="Who is absent today?"')
+        # sticky input bar + internally scrolling chat log
+        self.assertContains(response, "ask-card")
+        self.assertContains(response, "position:sticky")
+        self.assertContains(response, 'id="chatLog"')
+        self.assertContains(response, "overflow-y:auto")
+        self.assertContains(response, "chatLog.scrollTop")
+        self.assertContains(response, "input.value=''")
+        self.assertContains(response, "preventScroll:true")
+
     def test_avatar_upload_requires_login(self):
         self.client.logout()
         response = self.client.post(reverse("avatar_upload"),
@@ -316,7 +335,7 @@ class AvatarTests(TestCase):
 
 
 class AIUpgradeTests(TestCase):
-    """Gemini 2.5 brain: fallback chain, language, live data, history."""
+    """Gemini 3.x brain: fallback chain, language, live data, history."""
 
     def setUp(self):
         self.company = Company.objects.create(name="Alpha Company")
@@ -367,19 +386,45 @@ class AIUpgradeTests(TestCase):
                 mock.patch.object(ai, "_post_json", fake_post):
             result = ai.ask_ai("hello")
         self.assertEqual(result, "groq answer")
-        self.assertIn("gemini-2.5-flash:generateContent", calls[0][0])
-        self.assertIn("gemini-2.5-flash-lite:generateContent", calls[1][0])
-        self.assertIn("gemini-2.0-flash:generateContent", calls[2][0])
+        self.assertIn("gemini-3.8-flash:generateContent", calls[0][0])
+        self.assertIn("gemini-3.5-flash-lite:generateContent", calls[1][0])
+        self.assertIn("gemini-2.5-flash:generateContent", calls[2][0])
         self.assertIn("groq.com", calls[3][0])
         self.assertEqual(calls[0][2], {"x-goog-api-key": "test-gemini"})
         self.assertTrue(all(call[3] == ai.AI_TIMEOUT_SECONDS
                             for call in calls))
         self.assertEqual(calls[0][1]["generationConfig"]["temperature"], 0.4)
+        # Gemini 3.x: thinkingLevel dialect, headroom for thinking tokens.
+        for call in calls[:2]:
+            self.assertEqual(
+                call[1]["generationConfig"]["thinkingConfig"],
+                {"thinkingLevel": "low"})
+            self.assertEqual(
+                call[1]["generationConfig"]["maxOutputTokens"], 2048)
+        # Gemini 2.5 (old keys): thinkingBudget dialect, thinking off.
         self.assertEqual(
-            calls[0][1]["generationConfig"]["maxOutputTokens"], 800)
-        self.assertEqual(
-            calls[0][1]["generationConfig"]["thinkingConfig"],
+            calls[2][1]["generationConfig"]["thinkingConfig"],
             {"thinkingBudget": 0})
+        self.assertEqual(
+            calls[2][1]["generationConfig"]["maxOutputTokens"], 800)
+
+    def test_gemini_model_override_first_and_thinking_config(self):
+        from . import ai
+        with mock.patch.dict(os.environ,
+                             {"GEMINI_MODEL": "models/gemini-3.5-flash-lite"},
+                             clear=True):
+            self.assertEqual(ai._gemini_models(), [
+                "gemini-3.5-flash-lite", "gemini-3.8-flash",
+                "gemini-2.5-flash"])
+        self.assertEqual(ai._thinking_config("gemini-3.8-flash"),
+                         {"thinkingLevel": "low"})
+        self.assertEqual(ai._thinking_config("gemini-3.5-flash-lite"),
+                         {"thinkingLevel": "low"})
+        self.assertEqual(ai._thinking_config("gemini-2.5-flash"),
+                         {"thinkingBudget": 0})
+        self.assertIsNone(ai._thinking_config("gemini-2.5-flash-lite"))
+        self.assertIsNone(ai._thinking_config("gemini-2.0-flash"))
+        self.assertIsNone(ai._thinking_config("some-other-model"))
 
     def test_system_prompt_language_and_no_invent(self):
         from . import ai
@@ -452,11 +497,11 @@ class AIUpgradeTests(TestCase):
             result = ai.ask_ai("hello")
         self.assertEqual(result, "query auth answer")
         self.assertEqual(calls[0][1], {"x-goog-api-key": secret})
-        self.assertIn("gemini-2.5-flash:generateContent?key=", calls[1][0])
+        self.assertIn("gemini-3.8-flash:generateContent?key=", calls[1][0])
         self.assertEqual(calls[1][1], {})
         log_text = "\n".join(logs.output)
         self.assertIn("provider=Gemini", log_text)
-        self.assertIn("model=gemini-2.5-flash", log_text)
+        self.assertIn("model=gemini-3.8-flash", log_text)
         self.assertIn("status=403", log_text)
         self.assertNotIn(secret, log_text)
 
@@ -500,7 +545,7 @@ class AIUpgradeTests(TestCase):
             response = self.client.post(reverse("ai_bot"), {
                 "question": "Who is absent today?"})
         self.assertContains(response, "Diagnostic:")
-        self.assertContains(response, "Gemini gemini-2.5-flash")
+        self.assertContains(response, "Gemini gemini-3.8-flash")
         self.assertContains(response, "HTTP 403")
         self.assertContains(response, reason)
         self.assertContains(
