@@ -331,6 +331,11 @@ class AvatarTests(TestCase):
         self.assertContains(response, "scrollChatToBottom")
         self.assertContains(response, "chatLog.scrollHeight")
         self.assertContains(response, "Thinking...")
+        # compact top control box, bigger readable chat text
+        self.assertContains(response, "top-controls")
+        self.assertContains(response, "width:40px;height:40px")
+        self.assertContains(response, "font-size:16.5px")
+        self.assertContains(response, "line-height:1.65")
 
     def test_avatar_upload_requires_login(self):
         self.client.logout()
@@ -571,3 +576,86 @@ class AIUpgradeTests(TestCase):
         self.assertNotContains(response, reason)
         self.assertNotContains(response, "Groq backup not configured")
         self.assertNotContains(response, secret)
+
+    def test_free_provider_chain_order_headers_and_history(self):
+        from . import ai
+        calls = []
+
+        def fake_post(url, payload, headers, timeout=30):
+            calls.append((url, payload, headers, timeout))
+            if "mistral.ai" in url:
+                return {"choices": [{"message": {
+                    "content": "mistral answer"}}]}
+            raise ai.AIRequestError(429, "quota for sk-or-secretvalue123")
+
+        env = {
+            "GEMINI_API_KEY": "gemini-secret",
+            "GROQ_API_KEY": "gsk_groqsecret123",
+            "CEREBRAS_API_KEY": "csk-cerebrassecret123",
+            "OPENROUTER_API_KEY": "sk-or-secretvalue123",
+            "MISTRAL_API_KEY": "mistral-secret",
+        }
+        history = [{"role": "user", "text": "ajke ke absent?"},
+                   {"role": "assistant", "text": "employee_a absent."}]
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(ai, "_post_json", fake_post), \
+                self.assertLogs("core.ai", level="WARNING") as logs:
+            result = ai.ask_ai("tar fee koto?", history=history)
+        self.assertEqual(result, "mistral answer")
+        urls = [c[0] for c in calls]
+        # Gemini models first, then Groq, Cerebras, OpenRouter, Mistral.
+        self.assertIn("gemini-3.8-flash", urls[0])
+        self.assertIn("api.groq.com", urls[3])
+        self.assertIn("api.cerebras.ai", urls[4])
+        self.assertIn("openrouter.ai", urls[5])
+        self.assertIn("api.mistral.ai", urls[6])
+        models = [c[1].get("model") for c in calls[3:]]
+        self.assertEqual(models, [
+            "llama-3.3-70b-versatile", "llama-3.3-70b",
+            "deepseek/deepseek-chat-v3-0324:free",
+            "mistral-small-latest"])
+        # OpenRouter identification headers.
+        self.assertEqual(calls[5][2]["X-Title"], "EduPulse Corporate")
+        self.assertIn("HTTP-Referer", calls[5][2])
+        # Same system prompt + history + question for backups.
+        for call in calls[3:]:
+            roles = [m["role"] for m in call[1]["messages"]]
+            self.assertEqual(roles, ["system", "user", "assistant", "user"])
+            self.assertIn("Banglish", call[1]["messages"][0]["content"])
+            self.assertEqual(call[3], ai.AI_TIMEOUT_SECONDS)
+        log_text = "\n".join(logs.output)
+        for secret in env.values():
+            self.assertNotIn(secret, log_text)
+
+    def test_missing_backup_keys_diagnostics_and_model_overrides(self):
+        from . import ai
+
+        def fake_post(url, payload, headers, timeout=30):
+            raise ai.AIRequestError(500, "down")
+
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(ai, "_post_json", fake_post):
+            answer, diagnostics = ai.ask_ai_with_diagnostics("hello")
+        self.assertEqual(answer, "")
+        joined = "; ".join(diagnostics)
+        for missing in ("GEMINI_API_KEY missing", "GROQ_API_KEY missing",
+                        "CEREBRAS_API_KEY missing",
+                        "OPENROUTER_API_KEY missing",
+                        "MISTRAL_API_KEY missing"):
+            self.assertIn(missing, joined)
+        self.assertFalse(ai._has_any_key())
+
+        captured = {}
+
+        def cerebras_ok(url, payload, headers, timeout=30):
+            captured.update(payload)
+            return {"choices": [{"message": {"content": "cerebras ok"}}]}
+
+        env = {"CEREBRAS_API_KEY": "csk-test12345678",
+               "CEREBRAS_MODEL": "qwen-3-32b"}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(ai, "_post_json", cerebras_ok):
+            self.assertEqual(ai.ask_ai("hello"), "cerebras ok")
+        self.assertEqual(captured["model"], "qwen-3-32b")
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertTrue(ai._has_any_key())

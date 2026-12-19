@@ -1,9 +1,12 @@
-"""EduPulse AI brain: Gemini 3.8 Flash + live company data + RAG-lite.
+"""EduPulse AI brain: best free multi-provider chain + live data.
 
-Keys come only from environment variables (GEMINI_API_KEY required for
-the smart answers, GROQ_API_KEY optional backup, GEMINI_MODEL optional
-override). Without a key the bot still answers from the live company
-data summary and retrieved document excerpts.
+Order: Gemini 3.8 Flash -> 3.5 Flash-Lite -> 2.5 Flash -> Groq
+Llama 3.3 70B -> Cerebras Llama 3.3 70B -> OpenRouter free model ->
+Mistral Small. Keys come only from Render environment variables
+(GEMINI_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY, OPENROUTER_API_KEY,
+MISTRAL_API_KEY; each provider also accepts a *_MODEL override).
+Providers without a key are skipped. Without any key the bot still
+answers from live company data and retrieved document excerpts.
 """
 import json
 import logging
@@ -130,8 +133,9 @@ def _sanitize_error(message, secrets=()):
     text = re.sub(
         r"(?i)\b(api[_-]?key|authorization|bearer)\b\s*[:=]?\s*[^\s,;]+",
         r"\1 [redacted]", text)
-    text = re.sub(r"\b(?:AQ\.|AIza|gsk_)[A-Za-z0-9._-]{8,}\b",
-                  "[redacted]", text)
+    text = re.sub(
+        r"\b(?:AQ\.|AIza|gsk_|csk-|sk-or-|sk-)[A-Za-z0-9._-]{8,}\b",
+        "[redacted]", text)
     text = re.sub(r"\s+", " ", text).strip()
     return text[:220] or "request failed"
 
@@ -296,24 +300,90 @@ def _extract_gemini_text(data):
     raise AIRequestError(None, f"empty Gemini response{detail}")
 
 
-def _extract_groq_text(data):
+def _extract_openai_text(data, provider):
     _raise_for_error_payload(data)
     try:
         text = data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError):
-        raise AIRequestError(None, "empty Groq response") from None
+        raise AIRequestError(None, f"empty {provider} response") from None
+    # Some providers return content as a list of parts.
+    if isinstance(text, list):
+        text = "".join(part.get("text", "") for part in text
+                       if isinstance(part, dict))
     if not str(text).strip():
-        raise AIRequestError(None, "empty Groq response")
+        raise AIRequestError(None, f"empty {provider} response")
     return str(text).strip()
+
+
+def _extract_groq_text(data):
+    return _extract_openai_text(data, "Groq")
+
+
+# Free OpenAI-compatible backup providers, tried in this order after
+# Gemini. Each is optional: no key in Render env = skipped silently
+# for users (admins see it in diagnostics).
+OPENAI_PROVIDERS = (
+    {
+        "name": "Groq",
+        "key_env": "GROQ_API_KEY",
+        "model_env": "GROQ_MODEL",
+        "default_model": "llama-3.3-70b-versatile",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "extra_headers": {},
+        "missing": "Groq backup not configured (GROQ_API_KEY missing)",
+    },
+    {
+        "name": "Cerebras",
+        "key_env": "CEREBRAS_API_KEY",
+        "model_env": "CEREBRAS_MODEL",
+        "default_model": "llama-3.3-70b",
+        "url": "https://api.cerebras.ai/v1/chat/completions",
+        "extra_headers": {},
+        "missing": "Cerebras backup not configured "
+                   "(CEREBRAS_API_KEY missing)",
+    },
+    {
+        "name": "OpenRouter",
+        "key_env": "OPENROUTER_API_KEY",
+        "model_env": "OPENROUTER_MODEL",
+        "default_model": "deepseek/deepseek-chat-v3-0324:free",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "extra_headers": {
+            "HTTP-Referer": "https://edupulse-corporate.onrender.com",
+            "X-Title": "EduPulse Corporate",
+        },
+        "missing": "OpenRouter backup not configured "
+                   "(OPENROUTER_API_KEY missing)",
+    },
+    {
+        "name": "Mistral",
+        "key_env": "MISTRAL_API_KEY",
+        "model_env": "MISTRAL_MODEL",
+        "default_model": "mistral-small-latest",
+        "url": "https://api.mistral.ai/v1/chat/completions",
+        "extra_headers": {},
+        "missing": "Mistral backup not configured "
+                   "(MISTRAL_API_KEY missing)",
+    },
+)
+
+ALL_KEY_ENVS = ("GEMINI_API_KEY",) + tuple(
+    p["key_env"] for p in OPENAI_PROVIDERS)
+
+
+def _provider_key(env_name):
+    return _clean_api_key(os.environ.get(env_name, ""))
 
 
 def ask_ai_with_diagnostics(prompt, history=None, system=SYSTEM_PROMPT):
     """Return (answer, safe diagnostics). Answer is '' if all fail."""
     history = _clean_history(history)
     diagnostics = {}
-    gemini_key = _clean_api_key(os.environ.get("GEMINI_API_KEY", ""))
-    groq_key = _clean_api_key(os.environ.get("GROQ_API_KEY", ""))
-    secrets = tuple(key for key in (gemini_key, groq_key) if key)
+    gemini_key = _provider_key("GEMINI_API_KEY")
+    provider_keys = {p["name"]: _provider_key(p["key_env"])
+                     for p in OPENAI_PROVIDERS}
+    secrets = tuple(key for key in
+                    [gemini_key, *provider_keys.values()] if key)
 
     if gemini_key:
         contents = [
@@ -330,8 +400,6 @@ def ask_ai_with_diagnostics(prompt, history=None, system=SYSTEM_PROMPT):
             if thinking:
                 generation_config["thinkingConfig"] = thinking
                 if "thinkingLevel" in thinking:
-                    # 3.x thinking tokens count towards the output cap,
-                    # so leave headroom for the actual answer.
                     generation_config["maxOutputTokens"] = 2048
             payload = {
                 "systemInstruction": {"parts": [{"text": system}]},
@@ -364,40 +432,46 @@ def ask_ai_with_diagnostics(prompt, history=None, system=SYSTEM_PROMPT):
         diagnostics[("Gemini", "config")] = (
             "Gemini not configured (GEMINI_API_KEY missing)")
 
-    if groq_key:
-        model = "llama-3.3-70b-versatile"
-        messages = [{"role": "system", "content": system}]
-        messages += [{"role": t["role"], "content": t["text"]}
-                     for t in history]
-        messages.append({"role": "user", "content": prompt})
+    # Shared OpenAI-style messages: same system prompt, history and
+    # company-data prompt for every backup provider.
+    messages = [{"role": "system", "content": system}]
+    messages += [{"role": t["role"], "content": t["text"]}
+                 for t in history]
+    messages.append({"role": "user", "content": prompt})
+
+    for provider in OPENAI_PROVIDERS:
+        name = provider["name"]
+        key = provider_keys[name]
+        if not key:
+            diagnostics[(name, "config")] = provider["missing"]
+            continue
+        model = (os.environ.get(provider["model_env"], "").strip()
+                 or provider["default_model"])
+        headers = {"Authorization": "Bearer " + key,
+                   **provider["extra_headers"]}
         try:
             data = _post_json(
-                "https://api.groq.com/openai/v1/chat/completions",
+                provider["url"],
                 {"model": model, "messages": messages,
                  "temperature": 0.4, "max_tokens": 800},
-                {"Authorization": "Bearer " + groq_key},
-                timeout=AI_TIMEOUT_SECONDS)
-            return _extract_groq_text(data), []
+                headers, timeout=AI_TIMEOUT_SECONDS)
+            return _extract_openai_text(data, name), []
         except Exception as exc:
-            _log_failure("Groq", model, "header", exc, secrets)
-            diagnostics[("Groq", model)] = _failure_diagnostic(
-                "Groq", model, "header", exc, secrets)
-    else:
-        diagnostics[("Groq", "config")] = (
-            "Groq backup not configured (GROQ_API_KEY missing)")
+            _log_failure(name, model, "header", exc, secrets)
+            diagnostics[(name, model)] = _failure_diagnostic(
+                name, model, "header", exc, secrets)
     return "", list(diagnostics.values())
 
 
 def ask_ai(prompt, history=None, system=SYSTEM_PROMPT):
-    """Gemini model chain -> Groq fallback. '' if all fail."""
+    """Gemini -> Groq -> Cerebras -> OpenRouter -> Mistral."""
     answer, _diagnostics = ask_ai_with_diagnostics(
         prompt, history=history, system=system)
     return answer
 
 
 def _has_any_key():
-    return bool(_clean_api_key(os.environ.get("GEMINI_API_KEY", ""))
-                or _clean_api_key(os.environ.get("GROQ_API_KEY", "")))
+    return any(_provider_key(env) for env in ALL_KEY_ENVS)
 
 
 def answer_question(question, documents, company_context="", history=None,
