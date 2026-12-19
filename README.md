@@ -88,7 +88,11 @@ Roster ID `E-100` is free: try registering a new account with it.
 | `ALLOWED_HOSTS` | e.g. `edupulse-corporate.onrender.com` |
 | `GEMINI_API_KEY` | **Required** for smart AI answers (Gemini 3.8 Flash, falling back to 3.5 Flash-Lite, then 2.5 Flash for older keys) |
 | `GEMINI_MODEL` | Optional model override (tried first; default chain starts with `gemini-3.8-flash`) |
-| `GROQ_API_KEY` | Optional AI backup (Llama 3.3 70B) if Gemini fails |
+| `GROQ_API_KEY` | Optional free AI backup 1: Groq Llama 3.3 70B (key from groq.com) |
+| `CEREBRAS_API_KEY` | Optional free AI backup 2: Cerebras Llama 3.3 70B (key from cloud.cerebras.ai) |
+| `OPENROUTER_API_KEY` | Optional free AI backup 3: OpenRouter free model (key from openrouter.ai) |
+| `MISTRAL_API_KEY` | Optional free AI backup 4: Mistral Small (key from console.mistral.ai) |
+| `GROQ_MODEL` / `CEREBRAS_MODEL` / `OPENROUTER_MODEL` / `MISTRAL_MODEL` | Optional model overrides for the backups |
 | `SLACK_WEBHOOK_URL` | Optional: post new alerts to Slack |
 | `TIME_ZONE` | Default `Asia/Dhaka` |
 
@@ -99,7 +103,11 @@ Roster ID `E-100` is free: try registering a new account with it.
 3. On Render: **New → Web Service**, connect the GitHub repo.
    `render.yaml` in this project pre-fills build/start commands.
 4. In the service **Environment** tab add `DATABASE_URL` (Neon string),
-   `GEMINI_API_KEY`, `GROQ_API_KEY`, and optionally `SLACK_WEBHOOK_URL`.
+   `GEMINI_API_KEY`, any of the optional free backup keys
+   (`GROQ_API_KEY`, `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY`,
+   `MISTRAL_API_KEY`), and optionally `SLACK_WEBHOOK_URL`.
+   AI order: Gemini -> Groq -> Cerebras -> OpenRouter -> Mistral;
+   providers without a key are skipped automatically.
 5. Deploy. Then open the Render **Shell** and run
    `python manage.py seed_demo` once for demo data, or
    `python manage.py createsuperuser` for a clean start.

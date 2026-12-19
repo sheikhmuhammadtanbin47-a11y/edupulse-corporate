@@ -27,7 +27,11 @@
     তারপর এইগুলো একটা একটা করে যোগ করো:
     - `DATABASE_URL` → Neon-এর connection stringটা paste করো
     - `GEMINI_API_KEY` → তোমার Gemini key paste করো (smart AI উত্তরের জন্য এটা লাগবেই) — model নিজে নিজে `gemini-3.8-flash` থেকে শুরু করে fallback করবে, আলাদা করে কিছু বসাতে হবে না
-    - `GROQ_API_KEY` → তোমার Groq key paste করো (backup, না দিলেও চলবে)
+    - `GROQ_API_KEY` → Groq key paste করো (free backup ১, key পাবে groq.com-এ; না দিলেও চলবে)
+    - `CEREBRAS_API_KEY` → Cerebras key paste করো (free backup ২, key পাবে cloud.cerebras.ai-এ; না দিলেও চলবে)
+    - `OPENROUTER_API_KEY` → OpenRouter key paste করো (free backup ৩, key পাবে openrouter.ai-এ; না দিলেও চলবে)
+    - `MISTRAL_API_KEY` → Mistral key paste করো (free backup ৪, key পাবে console.mistral.ai-এ; না দিলেও চলবে)
+    - AI-এর ক্রম: Gemini → Groq → Cerebras → OpenRouter → Mistral। যেটার key দেবে না, সেটা নিজে নিজে বাদ যাবে
     - `DEBUG` → `False` লেখো
 ১২. **Save, rebuild, and deploy**-এ click করো। এক-দুই মিনিট লাগতে পারে।
 ১৩. **Live** দেখালে site-এর linkটা খোলো। Login page আসার কথা।

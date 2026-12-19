@@ -14,4 +14,5 @@ services:
         generateValue: true
       # Set these yourself in the Render dashboard (never in code/GitHub):
       # DATABASE_URL (Neon Postgres), GEMINI_API_KEY, GROQ_API_KEY,
+      # CEREBRAS_API_KEY, OPENROUTER_API_KEY, MISTRAL_API_KEY (optional),
       # SLACK_WEBHOOK_URL (optional)
