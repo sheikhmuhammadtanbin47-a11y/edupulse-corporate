@@ -324,6 +324,13 @@ class AvatarTests(TestCase):
         self.assertContains(response, "chatLog.scrollTop")
         self.assertContains(response, "input.value=''")
         self.assertContains(response, "preventScroll:true")
+        # Muse-style window: fills viewport, latest answer auto-shown
+        # right above the input with no manual page scrolling
+        self.assertContains(response, "chat-window")
+        self.assertContains(response, "height:100dvh")
+        self.assertContains(response, "scrollChatToBottom")
+        self.assertContains(response, "chatLog.scrollHeight")
+        self.assertContains(response, "Thinking...")
 
     def test_avatar_upload_requires_login(self):
         self.client.logout()
