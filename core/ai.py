@@ -6,11 +6,18 @@ override). Without a key the bot still answers from the live company
 data summary and retrieved document excerpts.
 """
 import json
+import logging
 import math
 import os
 import re
+import urllib.error
+import urllib.parse
 import urllib.request
 from collections import Counter
+
+logger = logging.getLogger(__name__)
+AI_TIMEOUT_SECONDS = 20
+AUTH_FALLBACK_STATUSES = {400, 401, 403}
 
 STOP = set("the a an and or of to in is are for on with what when where who "
            "how do does i you he she it we they this that be can".split())
@@ -96,63 +103,239 @@ def retrieve(question, documents, top=5):
     return [(title, chunk) for _, title, chunk in scored[:top]]
 
 
-def _post_json(url, payload, headers, timeout=30):
+class AIRequestError(Exception):
+    """Provider failure with an HTTP status when one is available."""
+
+    def __init__(self, status, message):
+        self.status = status
+        self.message = str(message or "request failed")
+        super().__init__(self.message)
+
+
+def _clean_api_key(value):
+    """Tolerate quotes/line breaks accidentally pasted into Render."""
+    value = re.sub(r"\s+", "", value or "")
+    return value.strip("\"'")
+
+
+def _sanitize_error(message, secrets=()):
+    """Make a provider error safe for logs/admin diagnostics."""
+    text = str(message or "request failed")
+    for secret in secrets:
+        if secret:
+            text = text.replace(secret, "[redacted]")
+            text = text.replace(urllib.parse.quote(secret, safe=""),
+                                "[redacted]")
+    text = re.sub(r"(?i)([?&](?:key|api_key)=)[^&\s]+", r"\1[redacted]", text)
+    text = re.sub(
+        r"(?i)\b(api[_-]?key|authorization|bearer)\b\s*[:=]?\s*[^\s,;]+",
+        r"\1 [redacted]", text)
+    text = re.sub(r"\b(?:AQ\.|AIza|gsk_)[A-Za-z0-9._-]{8,}\b",
+                  "[redacted]", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:220] or "request failed"
+
+
+def _error_message_from_body(body):
+    try:
+        data = json.loads(body)
+    except (TypeError, ValueError):
+        return body
+    if isinstance(data, dict):
+        error = data.get("error")
+        if isinstance(error, dict):
+            message = error.get("message") or error.get("status")
+            details = error.get("details")
+            reasons = []
+            if isinstance(details, list):
+                for detail in details:
+                    if isinstance(detail, dict) and detail.get("reason"):
+                        reasons.append(str(detail["reason"]))
+            if message and reasons:
+                return f"{message} ({', '.join(reasons)})"
+            if message:
+                return str(message)
+        if isinstance(error, str):
+            return error
+        if data.get("message"):
+            return str(data["message"])
+    return body
+
+
+def _post_json(url, payload, headers, timeout=AI_TIMEOUT_SECONDS):
+    secrets = []
+    for name, value in (headers or {}).items():
+        if name.lower() in ("x-goog-api-key", "authorization"):
+            secrets.append(str(value).removeprefix("Bearer ").strip())
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+    secrets.extend(query.get("key", []))
     req = urllib.request.Request(
         url, data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json", **headers})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode())
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        message = _error_message_from_body(body)
+        raise AIRequestError(
+            exc.code, _sanitize_error(message, secrets)) from None
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        reason = getattr(exc, "reason", exc)
+        raise AIRequestError(
+            None, _sanitize_error(reason, secrets)) from None
+    try:
+        return json.loads(body)
+    except ValueError:
+        raise AIRequestError(
+            None, "provider returned a non-JSON response") from None
 
 
 def _gemini_models():
     override = os.environ.get("GEMINI_MODEL", "").strip()
+    override = override.removeprefix("models/").strip()
     models = [override] if override else []
-    for model in ("gemini-2.5-flash", "gemini-2.0-flash"):
+    for model in ("gemini-2.5-flash", "gemini-2.5-flash-lite",
+                  "gemini-2.0-flash"):
         if model not in models:
             models.append(model)
     return models
 
 
 def _clean_history(history):
-    """Last ~6 turns as [{'role': 'user'|'assistant', 'text': str}]."""
+    """Last ~6 turns, alternating and starting with the user."""
     cleaned = []
     for turn in (history or [])[-12:]:
+        if not isinstance(turn, dict):
+            continue
         role = turn.get("role")
         text = (turn.get("text") or "").strip()
-        if role in ("user", "assistant") and text:
-            cleaned.append({"role": role, "text": text[:2000]})
+        if role not in ("user", "assistant") or not text:
+            continue
+        if not cleaned and role != "user":
+            continue
+        text = text[:2000]
+        if cleaned and cleaned[-1]["role"] == role:
+            cleaned[-1]["text"] = (
+                cleaned[-1]["text"] + "\n" + text)[:2000]
+        else:
+            cleaned.append({"role": role, "text": text})
     return cleaned
 
 
-def ask_ai(prompt, history=None, system=SYSTEM_PROMPT):
-    """Gemini 2.5 -> Gemini 2.0 -> Groq fallback. '' if all fail."""
+def _failure_diagnostic(provider, model, auth_method, exc, secrets=()):
+    status = getattr(exc, "status", None)
+    message = _sanitize_error(getattr(exc, "message", exc), secrets)
+    status_text = f"HTTP {status}" if status else "network/response error"
+    auth_text = f", {auth_method} auth" if auth_method else ""
+    return (f"{provider} {model}{auth_text} {status_text}: {message}")
+
+
+def _log_failure(provider, model, auth_method, exc, secrets=()):
+    logger.warning(
+        "AI provider failure provider=%s model=%s auth=%s status=%s "
+        "error=%s", provider, model, auth_method or "none",
+        getattr(exc, "status", None),
+        _sanitize_error(getattr(exc, "message", exc), secrets))
+
+
+def _raise_for_error_payload(data):
+    if isinstance(data, dict) and data.get("error"):
+        error = data["error"]
+        if isinstance(error, dict):
+            status = error.get("code")
+            message = error.get("message") or error.get("status")
+        else:
+            status, message = None, error
+        raise AIRequestError(status, message or "provider error")
+
+
+def _extract_gemini_text(data):
+    _raise_for_error_payload(data)
+    candidates = data.get("candidates") if isinstance(data, dict) else None
+    if candidates:
+        candidate = candidates[0] or {}
+        parts = ((candidate.get("content") or {}).get("parts") or [])
+        text = "".join(part.get("text", "") for part in parts
+                       if isinstance(part, dict))
+        if text.strip():
+            return text.strip()
+        finish = candidate.get("finishReason") or "unknown"
+        raise AIRequestError(
+            None, f"empty Gemini response (finishReason={finish})")
+    feedback = data.get("promptFeedback") if isinstance(data, dict) else None
+    block = (feedback or {}).get("blockReason") if feedback else None
+    detail = f" (blockReason={block})" if block else ""
+    raise AIRequestError(None, f"empty Gemini response{detail}")
+
+
+def _extract_groq_text(data):
+    _raise_for_error_payload(data)
+    try:
+        text = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise AIRequestError(None, "empty Groq response") from None
+    if not str(text).strip():
+        raise AIRequestError(None, "empty Groq response")
+    return str(text).strip()
+
+
+def ask_ai_with_diagnostics(prompt, history=None, system=SYSTEM_PROMPT):
+    """Return (answer, safe diagnostics). Answer is '' if all fail."""
     history = _clean_history(history)
-    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    diagnostics = {}
+    gemini_key = _clean_api_key(os.environ.get("GEMINI_API_KEY", ""))
+    groq_key = _clean_api_key(os.environ.get("GROQ_API_KEY", ""))
+    secrets = tuple(key for key in (gemini_key, groq_key) if key)
+
     if gemini_key:
         contents = [
             {"role": "user" if t["role"] == "user" else "model",
              "parts": [{"text": t["text"]}]} for t in history]
-        contents.append({"role": "user", "parts": [{"text": prompt}]})
-        payload = {
-            "systemInstruction": {"parts": [{"text": system}]},
-            "contents": contents,
-            "generationConfig": {"temperature": 0.4,
-                                 "maxOutputTokens": 800},
-        }
+        if contents and contents[-1]["role"] == "user":
+            contents[-1]["parts"].append({"text": prompt})
+        else:
+            contents.append({"role": "user", "parts": [{"text": prompt}]})
         for model in _gemini_models():
-            try:
-                data = _post_json(
-                    "https://generativelanguage.googleapis.com/v1beta/"
-                    f"models/{model}:generateContent",
-                    payload, {"x-goog-api-key": gemini_key})
-                parts = data["candidates"][0]["content"]["parts"]
-                text = "".join(p.get("text", "") for p in parts)
-                if text.strip():
-                    return text.strip()
-            except Exception:
-                continue
-    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+            generation_config = {"temperature": 0.4,
+                                 "maxOutputTokens": 800}
+            if model.startswith("gemini-2.5"):
+                # Prevent thinking tokens from consuming the whole reply.
+                generation_config["thinkingConfig"] = {
+                    "thinkingBudget": 0}
+            payload = {
+                "systemInstruction": {"parts": [{"text": system}]},
+                "contents": contents,
+                "generationConfig": generation_config,
+            }
+            base_url = (
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                + urllib.parse.quote(model, safe="-._")
+                + ":generateContent")
+            attempts = [
+                ("header", base_url, {"x-goog-api-key": gemini_key}),
+                ("query", base_url + "?key=" + urllib.parse.quote(
+                    gemini_key, safe=""), {}),
+            ]
+            for auth_method, url, headers in attempts:
+                try:
+                    data = _post_json(url, payload, headers,
+                                      timeout=AI_TIMEOUT_SECONDS)
+                    return _extract_gemini_text(data), []
+                except Exception as exc:
+                    _log_failure("Gemini", model, auth_method, exc, secrets)
+                    diagnostics[("Gemini", model)] = _failure_diagnostic(
+                        "Gemini", model, auth_method, exc, secrets)
+                    status = getattr(exc, "status", None)
+                    if not (auth_method == "header"
+                            and status in AUTH_FALLBACK_STATUSES):
+                        break
+    else:
+        diagnostics[("Gemini", "config")] = (
+            "Gemini not configured (GEMINI_API_KEY missing)")
+
     if groq_key:
+        model = "llama-3.3-70b-versatile"
         messages = [{"role": "system", "content": system}]
         messages += [{"role": t["role"], "content": t["text"]}
                      for t in history]
@@ -160,24 +343,35 @@ def ask_ai(prompt, history=None, system=SYSTEM_PROMPT):
         try:
             data = _post_json(
                 "https://api.groq.com/openai/v1/chat/completions",
-                {"model": "llama-3.3-70b-versatile",
-                 "messages": messages,
+                {"model": model, "messages": messages,
                  "temperature": 0.4, "max_tokens": 800},
-                {"Authorization": "Bearer " + groq_key})
-            text = data["choices"][0]["message"]["content"]
-            if text.strip():
-                return text.strip()
-        except Exception:
-            pass
-    return ""
+                {"Authorization": "Bearer " + groq_key},
+                timeout=AI_TIMEOUT_SECONDS)
+            return _extract_groq_text(data), []
+        except Exception as exc:
+            _log_failure("Groq", model, "header", exc, secrets)
+            diagnostics[("Groq", model)] = _failure_diagnostic(
+                "Groq", model, "header", exc, secrets)
+    else:
+        diagnostics[("Groq", "config")] = (
+            "Groq backup not configured (GROQ_API_KEY missing)")
+    return "", list(diagnostics.values())
+
+
+def ask_ai(prompt, history=None, system=SYSTEM_PROMPT):
+    """Gemini model chain -> Groq fallback. '' if all fail."""
+    answer, _diagnostics = ask_ai_with_diagnostics(
+        prompt, history=history, system=system)
+    return answer
 
 
 def _has_any_key():
-    return bool(os.environ.get("GEMINI_API_KEY", "").strip()
-                or os.environ.get("GROQ_API_KEY", "").strip())
+    return bool(_clean_api_key(os.environ.get("GEMINI_API_KEY", ""))
+                or _clean_api_key(os.environ.get("GROQ_API_KEY", "")))
 
 
-def answer_question(question, documents, company_context="", history=None):
+def answer_question(question, documents, company_context="", history=None,
+                    show_diagnostics=False):
     hits = retrieve(question, documents, top=5)
     excerpts = "\n\n".join(f"[{title}] {chunk}" for title, chunk in hits)
     prompt_parts = []
@@ -192,7 +386,8 @@ def answer_question(question, documents, company_context="", history=None):
             "No live company data or document excerpts are available "
             "for this question.")
     prompt_parts.append("USER QUESTION: " + question)
-    ai = ask_ai("\n\n".join(prompt_parts), history=history)
+    ai, diagnostics = ask_ai_with_diagnostics(
+        "\n\n".join(prompt_parts), history=history)
     if ai:
         return ai
     # No key, or every provider failed: still be useful.
@@ -224,6 +419,8 @@ def answer_question(question, documents, company_context="", history=None):
             "\nI could not find anything about that in the company "
             "documents yet. Please ask an admin to upload a document "
             "that covers it.")
+    if show_diagnostics and diagnostics:
+        lines.append("\nDiagnostic: " + "; ".join(diagnostics) + ".")
     return "\n".join(lines)
 
 

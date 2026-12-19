@@ -381,7 +381,9 @@ def ai_bot(request):
             answer = answer_question(
                 question, list(docs),
                 company_context=build_company_context(user),
-                history=history)
+                history=history,
+                show_diagnostics=(user.is_super
+                                  or user.role == R.COMPANY_ADMIN))
             history = (history + [
                 {"role": "user", "text": question},
                 {"role": "assistant", "text": answer}])[-12:]

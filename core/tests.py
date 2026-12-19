@@ -1,6 +1,9 @@
+import io
+import json
 import os
 import shutil
 import tempfile
+import urllib.error
 from datetime import timedelta
 from unittest import mock
 
@@ -354,10 +357,8 @@ class AIUpgradeTests(TestCase):
         calls = []
 
         def fake_post(url, payload, headers, timeout=30):
-            calls.append((url, payload))
-            if "gemini-2.5-flash" in url:
-                raise RuntimeError("quota")
-            if "gemini-2.0-flash" in url:
+            calls.append((url, payload, headers, timeout))
+            if "generativelanguage.googleapis.com" in url:
                 raise RuntimeError("quota")
             return {"choices": [{"message": {"content": "groq answer"}}]}
 
@@ -366,12 +367,19 @@ class AIUpgradeTests(TestCase):
                 mock.patch.object(ai, "_post_json", fake_post):
             result = ai.ask_ai("hello")
         self.assertEqual(result, "groq answer")
-        self.assertIn("gemini-2.5-flash", calls[0][0])
-        self.assertIn("gemini-2.0-flash", calls[1][0])
-        self.assertIn("groq.com", calls[2][0])
+        self.assertIn("gemini-2.5-flash:generateContent", calls[0][0])
+        self.assertIn("gemini-2.5-flash-lite:generateContent", calls[1][0])
+        self.assertIn("gemini-2.0-flash:generateContent", calls[2][0])
+        self.assertIn("groq.com", calls[3][0])
+        self.assertEqual(calls[0][2], {"x-goog-api-key": "test-gemini"})
+        self.assertTrue(all(call[3] == ai.AI_TIMEOUT_SECONDS
+                            for call in calls))
         self.assertEqual(calls[0][1]["generationConfig"]["temperature"], 0.4)
         self.assertEqual(
             calls[0][1]["generationConfig"]["maxOutputTokens"], 800)
+        self.assertEqual(
+            calls[0][1]["generationConfig"]["thinkingConfig"],
+            {"thinkingBudget": 0})
 
     def test_system_prompt_language_and_no_invent(self):
         from . import ai
@@ -423,3 +431,91 @@ class AIUpgradeTests(TestCase):
         self.assertNotContains(response, "9999")
         # conversation memory stored in session
         self.assertEqual(len(self.client.session["ai_history"]), 2)
+
+    def test_gemini_403_header_falls_back_to_query_auth(self):
+        from . import ai
+        secret = "AQ.test-secret-value"
+        calls = []
+
+        def fake_post(url, payload, headers, timeout=30):
+            calls.append((url, headers))
+            if len(calls) == 1:
+                raise ai.AIRequestError(
+                    403, f"Permission denied for {secret}")
+            return {"candidates": [{"content": {"parts": [
+                {"text": "query auth answer"}]}}]}
+
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": secret},
+                             clear=True), \
+                mock.patch.object(ai, "_post_json", fake_post), \
+                self.assertLogs("core.ai", level="WARNING") as logs:
+            result = ai.ask_ai("hello")
+        self.assertEqual(result, "query auth answer")
+        self.assertEqual(calls[0][1], {"x-goog-api-key": secret})
+        self.assertIn("gemini-2.5-flash:generateContent?key=", calls[1][0])
+        self.assertEqual(calls[1][1], {})
+        log_text = "\n".join(logs.output)
+        self.assertIn("provider=Gemini", log_text)
+        self.assertIn("model=gemini-2.5-flash", log_text)
+        self.assertIn("status=403", log_text)
+        self.assertNotIn(secret, log_text)
+
+    def test_provider_error_body_is_parsed_and_redacted(self):
+        from . import ai
+        secret = "AQ.test-secret-value"
+        body = json.dumps({"error": {
+            "code": 403,
+            "message": f"Generative Language API is disabled for {secret}",
+            "status": "PERMISSION_DENIED",
+            "details": [{"reason": "SERVICE_DISABLED"}],
+        }}).encode()
+        error = urllib.error.HTTPError(
+            f"https://example.test/models/x:generateContent?key={secret}",
+            403, "Forbidden", hdrs=None, fp=io.BytesIO(body))
+        with mock.patch.object(ai.urllib.request, "urlopen",
+                               side_effect=error):
+            with self.assertRaises(ai.AIRequestError) as raised:
+                ai._post_json(
+                    f"https://example.test/models/x:generateContent"
+                    f"?key={secret}", {}, {})
+        self.assertEqual(raised.exception.status, 403)
+        self.assertIn("Generative Language API is disabled",
+                      raised.exception.message)
+        self.assertIn("SERVICE_DISABLED", raised.exception.message)
+        self.assertNotIn(secret, raised.exception.message)
+
+    def test_diagnostic_only_for_company_admin(self):
+        from . import ai
+        secret = "AQ.admin-diagnostic-secret"
+        reason = "Generative Language API has not been used in project"
+
+        def fake_post(url, payload, headers, timeout=30):
+            raise ai.AIRequestError(403, f"{reason} for {secret}")
+
+        env = {"GEMINI_API_KEY": secret}
+        self.client.force_login(self.admin)
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(ai, "_post_json", fake_post), \
+                self.assertLogs("core.ai", level="WARNING") as logs:
+            response = self.client.post(reverse("ai_bot"), {
+                "question": "Who is absent today?"})
+        self.assertContains(response, "Diagnostic:")
+        self.assertContains(response, "Gemini gemini-2.5-flash")
+        self.assertContains(response, "HTTP 403")
+        self.assertContains(response, reason)
+        self.assertContains(
+            response, "Groq backup not configured (GROQ_API_KEY missing)")
+        self.assertNotContains(response, secret)
+        self.assertNotIn(secret, "\n".join(logs.output))
+
+        self.client.force_login(self.employee)
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(ai, "_post_json", fake_post):
+            response = self.client.post(reverse("ai_bot"), {
+                "question": "Who is absent today?"})
+        self.assertContains(
+            response, "Sorry, the AI service could not be reached")
+        self.assertNotContains(response, "Diagnostic:")
+        self.assertNotContains(response, reason)
+        self.assertNotContains(response, "Groq backup not configured")
+        self.assertNotContains(response, secret)
