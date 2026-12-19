@@ -4,14 +4,17 @@
 html,body{height:100%}
 .layout{height:100dvh;min-height:0;overflow:hidden}
 .side{overflow-y:auto}
-.main{display:flex;flex-direction:column;min-height:0;padding:16px 24px}
+.main{display:flex;flex-direction:column;min-height:0;padding:10px 18px}
 .chat-window{flex:1;min-height:0;display:flex;flex-direction:column}
-.chat-window .card{margin-bottom:10px}
-#botCard{flex-shrink:0;padding:12px 16px}
-.bot-head{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
-.avatar-stage{position:relative;width:58px;height:58px;flex-shrink:0}
-.avatar-ring{position:absolute;inset:0;border-radius:50%;border:3px solid #16405f;transition:border-color .3s,box-shadow .3s}
-.avatar-img{position:absolute;inset:5px;width:calc(100% - 10px);height:calc(100% - 10px);
+.chat-window .card{margin-bottom:6px}
+#botCard{flex-shrink:0;padding:7px 12px}
+.bot-head{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.bot-title{font-size:16px;font-weight:700;line-height:1.1}
+.top-controls{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-left:auto}
+.top-controls form,.top-controls .controls{display:contents}
+.avatar-stage{position:relative;width:40px;height:40px;flex-shrink:0}
+.avatar-ring{position:absolute;inset:0;border-radius:50%;border:2px solid #16405f;transition:border-color .3s,box-shadow .3s}
+.avatar-img{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);
   border-radius:50%;object-fit:cover;background:#12314d;
   animation:avatarFloat 3.6s ease-in-out infinite;transform-origin:50% 85%}
 .avatar-default{display:flex;align-items:center;justify-content:center}
@@ -30,26 +33,27 @@ html,body{height:100%}
 .state-thinking .avatar-ring{border-color:#fbbf24;border-top-color:transparent;
   animation:ringSpin .8s linear infinite}
 @keyframes ringSpin{to{transform:rotate(360deg)}}
-.wave{display:flex;gap:3px;align-items:flex-end;height:14px;margin-top:4px;justify-content:center}
-.wave span{width:5px;height:5px;border-radius:3px;background:#16405f;transition:background .3s}
+.wave{display:flex;gap:2px;align-items:flex-end;height:7px;margin-top:1px;justify-content:center}
+.wave span{width:4px;height:4px;border-radius:3px;background:#16405f;transition:background .3s}
 .state-speaking .wave span{background:#22d3ee;animation:waveBar .5s ease-in-out infinite}
 .state-listening .wave span{background:#4ade80;animation:waveBar .7s ease-in-out infinite}
 .wave span:nth-child(2){animation-delay:.08s}.wave span:nth-child(3){animation-delay:.16s}
 .wave span:nth-child(4){animation-delay:.24s}.wave span:nth-child(5){animation-delay:.32s}
 .wave span:nth-child(6){animation-delay:.4s}.wave span:nth-child(7){animation-delay:.48s}
-@keyframes waveBar{0%,100%{height:5px}50%{height:13px}}
-.bot-status{font-size:13px;color:#8fb3c7;margin-top:4px}
-.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
-.controls button{padding:8px 13px;font-size:13.5px}
-.controls select{padding:8px 10px;font-size:13.5px}
-.controls select{width:auto;margin:0}.controls label{font-size:14px}
-.consent{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:#bcd2dc;margin-top:8px}
-.consent input{width:auto;margin:2px 0 0}
-.chat{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;margin:0 0 10px;
-  overflow-y:auto;padding:6px;scroll-behavior:auto}
-.ask-card{position:sticky;bottom:0;flex-shrink:0;z-index:20;margin:0;padding:12px 16px;
+@keyframes waveBar{0%,100%{height:4px}50%{height:7px}}
+.bot-status{font-size:12px;color:#8fb3c7;margin-top:1px}
+#voiceNote:empty{display:none}
+.controls{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.controls button,.top-controls button{padding:5px 9px;font-size:12.5px}
+.controls select{padding:5px 7px;font-size:12.5px}
+.controls select{width:auto;margin:0}.controls label{font-size:12.5px}
+.consent{display:flex;gap:5px;align-items:center;font-size:11.5px;color:#bcd2dc}
+.consent input{width:auto;margin:0}
+.chat{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;margin:0 0 6px;
+  overflow-y:auto;padding:6px;scroll-behavior:auto;font-size:16.5px}
+.ask-card{position:sticky;bottom:0;flex-shrink:0;z-index:20;margin:0;padding:8px 12px;
   box-shadow:0 -6px 24px rgba(0,0,0,.45)}
-.bubble{max-width:82%;padding:12px 15px;border-radius:14px;line-height:1.5;white-space:pre-wrap}
+.bubble{max-width:86%;padding:11px 14px;border-radius:14px;line-height:1.65;white-space:pre-wrap}
 .bubble.user{align-self:flex-end;background:#0891b2;color:#fff;border-bottom-right-radius:4px}
 .bubble.bot{align-self:flex-start;background:#07111f;border:1px solid #16405f;border-bottom-left-radius:4px;
   display:flex;gap:10px}
@@ -65,7 +69,9 @@ html,body{height:100%}
   .logo-mark{width:32px;height:32px;font-size:17px}
   .side h1{font-size:18px}
   .bubble{max-width:92%}
-  #botCard{padding:10px 12px}
+  #botCard{padding:7px 9px}
+  .top-controls{margin-left:0}
+  .chat{font-size:16px}
 }
 </style>
 
@@ -79,7 +85,7 @@ html,body{height:100%}
         <img class="avatar-img" src="{{ user.avatar.url }}" alt="AI bot avatar">
         {% else %}
         <div class="avatar-img avatar-default" aria-label="Default AI bot avatar">
-          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="1.6">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="1.6">
             <rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M8 4h8"/>
             <circle cx="9" cy="13" r="1" fill="#22d3ee"/><circle cx="15" cy="13" r="1" fill="#22d3ee"/>
             <path d="M9 16.5h6"/></svg>
@@ -89,11 +95,10 @@ html,body{height:100%}
       <div class="wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
     </div>
     <div>
-      <div style="font-size:19px;font-weight:700">EduPulse AI</div>
-      <div class="bot-status" id="botStatus">Idle — ask me anything about your company documents.</div>
+      <div class="bot-title">EduPulse AI</div>
+      <div class="bot-status" id="botStatus">Idle</div>
     </div>
-  </div>
-
+    <div class="top-controls">
   <form method="post" action="{% url 'avatar_upload' %}" enctype="multipart/form-data" id="avatarForm">
     {% csrf_token %}
     <label class="consent">
@@ -106,7 +111,6 @@ html,body{height:100%}
       {% if user.avatar %}
       <button type="submit" form="removeAvatarForm" style="background:#713f12">Remove avatar</button>
       {% endif %}
-      <span class="muted">JPG, PNG, WEBP or GIF, max 2 MB.</span>
     </div>
   </form>
   <form method="post" action="{% url 'avatar_remove' %}" id="removeAvatarForm">{% csrf_token %}</form>
@@ -121,6 +125,8 @@ html,body{height:100%}
       Voice reply</label>
     <button type="button" id="stopVoiceBtn" style="background:#713f12">Stop voice</button>
     {% if answer %}<button type="button" id="speakAnswerBtn">🔊 Speak answer</button>{% endif %}
+  </div>
+    </div>
   </div>
   <div class="bot-status" id="voiceNote"></div>
 </div>
@@ -220,12 +226,12 @@ html,body{height:100%}
     if(match) utter.voice=match;
     utter.onstart=function(){setState('speaking','Speaking...');};
     utter.onend=utter.onerror=function(){
-      setState('','Idle — ask me anything about your company documents.');};
+      setState('','Idle');};
     speechSynthesis.speak(utter);
   }
   document.getElementById('stopVoiceBtn').addEventListener('click',function(){
     if(window.speechSynthesis) speechSynthesis.cancel();
-    setState('','Idle — ask me anything about your company documents.');
+    setState('','Idle');
   });
   var answerEl=document.getElementById('answerText');
   var speakBtn=document.getElementById('speakAnswerBtn');
@@ -257,13 +263,13 @@ html,body{height:100%}
         setState('thinking','Thinking...');
         document.getElementById('askForm').submit();
       }else{
-        setState('','Idle — ask me anything about your company documents.');
+        setState('','Idle');
       }
     };
     rec.onerror=function(e){
       listening=false; micBtn.classList.remove('mic-on');
       micBtn.textContent='🎤 Speak';
-      setState('','Idle — ask me anything about your company documents.');
+      setState('','Idle');
       note.textContent='Microphone problem ('+e.error+'). Please allow microphone access and try again.';
     };
     micBtn.addEventListener('click',function(){

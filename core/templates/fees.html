@@ -5,12 +5,41 @@
 <div class="card"><div class="big">BDT {{ collected_month }}</div><div class="muted">Collected this month</div></div>
 <div class="card"><div class="big">{{ overdue|length }}</div><div class="muted">Overdue training billing</div></div>
 </div>
+{% if is_employee %}<div class="card"><p>Paid by bKash, Nagad or bank? Submit the transaction ID below.
+Your status will show <b>Pending verification</b> right away, and change to <b>Paid</b>
+as soon as the admin verifies it. You will get a notification here.</p></div>{% endif %}
 <div class="card"><table>
-<tr><th>Employee</th><th>Title</th><th>Amount</th><th>Due</th><th>Status</th><th></th></tr>
+<tr><th>Employee</th><th>Title</th><th>Amount</th><th>Due</th><th>Status</th><th>Payment</th><th></th></tr>
 {% for f in fees %}<tr><td>{{ f.student.username }}</td><td>{{ f.title }}</td>
 <td>BDT {{ f.amount_bdt }}</td><td>{{ f.due_date }}</td>
-<td>{% if f.paid %}<span class="badge ok">Paid</span>{% elif f.is_overdue %}<span class="badge warn">Overdue</span>{% else %}<span class="badge">Due</span>{% endif %}</td>
-<td>{% if can_manage and not f.paid %}<form method="post">{% csrf_token %}
-<input type="hidden" name="fee_id" value="{{ f.id }}"><button type="submit">Mark paid</button></form>{% endif %}</td></tr>
-{% empty %}<tr><td colspan="6" class="muted">No training billing visible.</td></tr>{% endfor %}
+<td>{% if f.paid %}<span class="badge ok">Paid</span>
+{% elif f.is_pending_verification %}<span class="badge warn">Pending verification</span>
+{% elif f.is_overdue %}<span class="badge warn">Overdue</span>
+{% else %}<span class="badge">Due</span>{% endif %}</td>
+<td>{% if f.payment_method %}{{ f.get_payment_method_display }} · {{ f.transaction_id }}{% else %}-{% endif %}</td>
+<td>
+{% if is_employee and not f.paid and not f.is_pending_verification %}
+<form method="post">{% csrf_token %}<input type="hidden" name="fee_id" value="{{ f.id }}">
+<input type="hidden" name="action" value="submit_payment">
+<select name="payment_method" required>
+<option value="bkash">bKash</option><option value="nagad">Nagad</option>
+<option value="bank">Bank</option><option value="cash">Cash</option></select>
+<input name="transaction_id" placeholder="Transaction ID" required>
+<button type="submit">I have paid</button></form>
+{% elif can_manage and f.is_pending_verification %}
+<form method="post" style="display:inline">{% csrf_token %}
+<input type="hidden" name="fee_id" value="{{ f.id }}">
+<input type="hidden" name="action" value="verify_payment">
+<button type="submit">Verify - Paid</button></form>
+<form method="post" style="display:inline">{% csrf_token %}
+<input type="hidden" name="fee_id" value="{{ f.id }}">
+<input type="hidden" name="action" value="reject_payment">
+<button type="submit">Send back</button></form>
+{% elif can_manage and not f.paid %}
+<form method="post">{% csrf_token %}
+<input type="hidden" name="fee_id" value="{{ f.id }}">
+<input type="hidden" name="action" value="mark_paid">
+<button type="submit">Mark paid</button></form>
+{% endif %}</td></tr>
+{% empty %}<tr><td colspan="7" class="muted">No training billing visible.</td></tr>{% endfor %}
 </table></div>{% endblock %}

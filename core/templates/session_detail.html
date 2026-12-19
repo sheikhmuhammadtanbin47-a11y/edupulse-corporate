@@ -2,15 +2,28 @@
 <h2>{{ session.course.title }} {% if session.is_live %}<span class="badge live">LIVE</span>{% endif %}</h2>
 <div class="card"><p>{{ session.company.name }} · {{ session.branch.name }} · {{ session.room_or_link }}<br>
 {{ session.starts_at|date:"d M Y H:i" }} – {{ session.ends_at|date:"H:i" }} ·
-Trainer: {{ session.trainer.username|default:"-" }} · {{ session.get_status_display }}</p></div>
+Trainer: {{ session.trainer.username|default:"-" }} · {{ session.display_status }}
+{% if session.is_completed %}<span class="muted">(completed automatically when the end time passed)</span>{% endif %}</p></div>
+{% if my_record or can_check_in %}<div class="card"><h3>Your check-in</h3>
+{% if my_record.present and my_record.checked_in_at %}
+<p><span class="badge ok">Checked in</span> at {{ my_record.checked_in_at|date:"H:i" }}
+{% if my_record.self_check_in %}(you checked in yourself){% else %}(marked by trainer){% endif %}</p>
+{% elif can_check_in %}
+<p>Arrived? Tap check-in and your trainer will see you are here.</p>
+<form method="post" action="{% url 'check_in' session.id %}">{% csrf_token %}
+<button type="submit">Check in</button></form>
+{% else %}
+<p class="muted">Check-in opens 30 minutes before the training session starts.</p>
+{% endif %}</div>{% endif %}
 <div class="card"><h3>Attendance</h3>
 <form method="post">{% csrf_token %}<table>
-<tr><th>Employee</th><th>ID</th><th>Present</th></tr>
+<tr><th>Employee</th><th>ID</th><th>Status</th><th>Checked in at</th>{% if can_mark %}<th>Correct</th>{% endif %}</tr>
 {% for r in rows %}<tr><td>{{ r.employee.get_full_name|default:r.employee.username }}</td>
 <td>{{ r.employee.person_id }}</td>
-<td>{% if can_mark %}<input type="checkbox" name="present_{{ r.employee.id }}" {% if r.present %}checked{% endif %} style="width:auto">
-{% else %}{% if r.present %}<span class="badge ok">Present</span>{% else %}<span class="badge warn">Absent</span>{% endif %}{% endif %}</td></tr>
-{% empty %}<tr><td colspan="3" class="muted">No employees enrolled.</td></tr>{% endfor %}</table>
-{% if can_mark %}<p><label><input type="checkbox" name="mark_done" style="width:auto"> Mark training session as done</label></p>
-<button type="submit">Save attendance</button>{% endif %}</form></div>
+<td>{% if r.present %}<span class="badge ok">Present</span>{% else %}<span class="badge warn">Not checked in</span>{% endif %}</td>
+<td>{% if r.record.checked_in_at %}{{ r.record.checked_in_at|date:"H:i" }}{% if r.record.self_check_in %} (self){% endif %}{% else %}-{% endif %}</td>
+{% if can_mark %}<td><input type="checkbox" name="present_{{ r.employee.id }}" {% if r.present %}checked{% endif %} style="width:auto"></td>{% endif %}</tr>
+{% empty %}<tr><td colspan="5" class="muted">No employees enrolled.</td></tr>{% endfor %}</table>
+{% if can_mark %}<p class="muted">Employees check in themselves when they arrive. Use the boxes only to correct a mistake. The session completes automatically at its end time.</p>
+<button type="submit">Save correction</button>{% endif %}</form></div>
 {% endblock %}

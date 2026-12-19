@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% block content %}
+<h2>{% if is_employee %}My Tasks{% else %}Tasks{% endif %}</h2>
+{% if can_assign %}<div class="card"><h3>Assign a task</h3>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="create">
+<label>Employee</label><select name="employee" required>
+{% for e in employees %}<option value="{{ e.id }}">{{ e.get_full_name|default:e.username }} ({{ e.person_id }})</option>{% endfor %}</select>
+<label>Title</label><input name="title" required placeholder="What work needs doing?">
+<label>Description</label><textarea name="description" rows="3"></textarea>
+<label>Deadline</label><input type="datetime-local" name="deadline">
+<label>Priority</label><select name="priority">
+<option value="low">Low</option><option value="normal" selected>Normal</option>
+<option value="high">High</option></select>
+<button type="submit">Assign task</button></form></div>{% endif %}
+<div class="card"><table>
+<tr><th>Task</th><th>Employee</th><th>Priority</th><th>Deadline</th><th>Status</th><th>Update</th></tr>
+{% for t in tasks %}<tr>
+<td><b>{{ t.title }}</b>{% if t.description %}<br><span class="muted">{{ t.description }}</span>{% endif %}
+{% if t.assigned_by %}<br><span class="muted">assigned by {{ t.assigned_by.username }}</span>{% endif %}</td>
+<td>{{ t.employee.username }}</td>
+<td>{{ t.get_priority_display }}</td>
+<td>{% if t.deadline %}{{ t.deadline|date:"d M H:i" }}{% else %}-{% endif %}
+{% if t.is_overdue %} <span class="badge warn">OVERDUE</span>{% endif %}</td>
+<td>{% if t.status == "done" %}<span class="badge ok">Done</span>
+{% elif t.status == "in_progress" %}<span class="badge live">In Progress</span>
+{% else %}<span class="badge">To Do</span>{% endif %}</td>
+<td><form method="post">{% csrf_token %}<input type="hidden" name="action" value="status">
+<input type="hidden" name="task_id" value="{{ t.id }}">
+{% if t.status == "todo" %}<button type="submit" name="status" value="in_progress">Start</button>{% endif %}
+{% if t.status != "done" %}<button type="submit" name="status" value="done">Mark Done</button>{% endif %}
+{% if t.status == "done" %}<button type="submit" name="status" value="in_progress">Reopen</button>{% endif %}
+</form></td></tr>
+{% empty %}<tr><td colspan="6" class="muted">No tasks yet.</td></tr>{% endfor %}
+</table></div>{% endblock %}

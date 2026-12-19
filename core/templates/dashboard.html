@@ -8,11 +8,14 @@
 <div class="card"><div class="big">{{ today_sessions|length }}</div><div class="muted">Training sessions today</div></div>
 <div class="card"><div class="big">{{ employee_count }}</div><div class="muted">Employees</div></div>
 <div class="card"><div class="big">{{ overdue|length }}</div><div class="muted">Overdue training billing</div></div>
+<div class="card"><div class="big">{{ open_task_count }}</div><div class="muted">Open tasks{% if overdue_tasks %} ({{ overdue_tasks|length }} overdue){% endif %}</div></div>
 </div>
 <div class="card"><h3>Live now</h3>
-{% for s in live %}<p><span class="badge live">LIVE</span> <a href="{% url 'session_detail' s.id %}">{{ s.course.title }}</a>
-· {{ s.branch.name }} · {{ s.trainer.username|default:"no trainer" }} · {{ s.room_or_link }} · ends {{ s.ends_at|date:"H:i" }}</p>
-{% empty %}<p class="muted">No training session is live right now.</p>{% endfor %}</div>
+{% for row in live_rows %}{% with s=row.session %}<p><span class="badge live">LIVE</span> <a href="{% url 'session_detail' s.id %}">{{ s.course.title }}</a>
+· {{ s.branch.name }} · {{ s.trainer.username|default:"no trainer" }} · {{ s.room_or_link }} · ends {{ s.ends_at|date:"H:i" }}<br>
+<span class="muted">Checked in {{ row.checked_in|length }}/{{ row.enrolled }}:
+{% for a in row.checked_in %}{{ a.student.username }} {{ a.checked_in_at|date:"H:i" }}{% if not forloop.last %}, {% endif %}{% empty %}nobody yet{% endfor %}</span></p>
+{% endwith %}{% empty %}<p class="muted">No training session is live right now.</p>{% endfor %}</div>
 <div class="card"><h3>Branches today</h3><table>
 <tr><th>Branch</th><th>Company</th><th>Training sessions today</th><th>Live</th><th>Employees</th></tr>
 {% for r in branch_rows %}<tr><td>{{ r.branch.name }}</td><td>{{ r.branch.company.name }}</td>
@@ -23,11 +26,20 @@
 {% for s in today_sessions %}<tr><td>{{ s.starts_at|date:"H:i" }}–{{ s.ends_at|date:"H:i" }}</td>
 <td><a href="{% url 'session_detail' s.id %}">{{ s.course.title }}</a></td><td>{{ s.branch.name }}</td>
 <td>{{ s.trainer.username|default:"-" }}</td>
-<td>{% if s.is_live %}<span class="badge live">LIVE</span>{% else %}{{ s.get_status_display }}{% endif %}</td></tr>
+<td>{% if s.is_live %}<span class="badge live">LIVE</span>{% else %}{{ s.display_status }}{% endif %}</td></tr>
 {% empty %}<tr><td colspan="5" class="muted">No training sessions today.</td></tr>{% endfor %}</table></div>
+{% if pending_payments %}<div class="card"><h3>Payments pending verification</h3>
+{% for f in pending_payments %}<p><span class="badge warn">PENDING</span> {{ f.student.username }} · BDT {{ f.amount_bdt }} · {{ f.get_payment_method_display }} · transaction {{ f.transaction_id }}
+<a href="{% url 'billing' %}">Verify</a></p>{% endfor %}</div>{% endif %}
 <div class="card"><h3>Overdue training billing</h3>
 {% for f in overdue %}<p><span class="badge warn">OVERDUE</span> {{ f.student.username }} · {{ f.title }} · BDT {{ f.amount_bdt }} · due {{ f.due_date }}</p>
 {% empty %}<p class="muted">No overdue training billing.</p>{% endfor %}</div>
+<div class="card"><h3>Open tasks</h3>
+{% for t in open_tasks %}<p>{% if t.is_overdue %}<span class="badge warn">OVERDUE</span>{% endif %}
+<a href="{% url 'tasks' %}">{{ t.title }}</a> · {{ t.employee.username }} ·
+{{ t.get_status_display }} · {{ t.get_priority_display }}
+{% if t.deadline %}· deadline {{ t.deadline|date:"d M H:i" }}{% endif %}</p>
+{% empty %}<p class="muted">No open tasks.</p>{% endfor %}</div>
 <div class="card"><h3>Latest alerts</h3>
 {% for a in alerts %}<p>{{ a.message }} <span class="muted">{{ a.created_at|date:"d M H:i" }}</span></p>
 {% empty %}<p class="muted">No alerts yet. Open the Alerts page and refresh.</p>{% endfor %}</div>

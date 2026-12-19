@@ -1,11 +1,13 @@
 {% extends "base.html" %}{% block content %}
 <h2>Employees</h2><div class="card"><table>
-<tr><th>Name</th><th>Role</th><th>Company</th><th>Branch</th><th>ID</th><th>Progress</th><th>Attendance</th><th>Overdue training billing</th></tr>
+<tr><th>Name</th><th>Role</th><th>Company</th><th>Branch</th><th>ID</th><th>Progress</th><th>Attendance</th><th>Overdue training billing</th><th>Open tasks</th></tr>
 {% for r in rows %}<tr><td>{{ r.person.get_full_name|default:r.person.username }}</td>
 <td>{{ r.person.get_role_display }}</td><td>{{ r.person.company.name|default:"-" }}</td>
 <td>{{ r.person.branch.name|default:"-" }}</td><td>{{ r.person.person_id }}</td>
 <td>{{ r.person.progress_percent }}%</td>
 <td>{% if r.attendance is None %}-{% else %}{{ r.attendance }}%{% endif %}</td>
-<td>{{ r.overdue }}</td></tr>
-{% empty %}<tr><td colspan="8" class="muted">No employees visible.</td></tr>{% endfor %}
+<td>{{ r.overdue }}</td>
+<td>{% for t in r.open_tasks %}{{ t.title }} ({{ t.get_status_display }}{% if t.is_overdue %}, overdue{% endif %}){% if not forloop.last %}<br>{% endif %}
+{% empty %}-{% endfor %}</td></tr>
+{% empty %}<tr><td colspan="9" class="muted">No employees visible.</td></tr>{% endfor %}
 </table></div>{% endblock %}

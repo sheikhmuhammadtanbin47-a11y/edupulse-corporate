@@ -1,12 +1,14 @@
 {% extends "base.html" %}{% block content %}
 <h2>Training Sessions</h2>
 <div class="card"><table>
-<tr><th>When</th><th>Training Program</th><th>Branch</th><th>Trainer</th><th>Room/Link</th><th>Status</th></tr>
-{% for s in sessions %}<tr><td>{{ s.starts_at|date:"d M H:i" }}–{{ s.ends_at|date:"H:i" }}</td>
+<tr><th>When</th><th>Training Program</th><th>Branch</th><th>Trainer</th><th>Room/Link</th><th>Status</th><th></th></tr>
+{% for row in session_rows %}{% with s=row.session %}<tr><td>{{ s.starts_at|date:"d M H:i" }}–{{ s.ends_at|date:"H:i" }}</td>
 <td><a href="{% url 'session_detail' s.id %}">{{ s.course.title }}</a></td><td>{{ s.branch.name }}</td>
 <td>{{ s.trainer.username|default:"-" }}</td><td>{{ s.room_or_link }}</td>
-<td>{% if s.is_live %}<span class="badge live">LIVE</span>{% else %}{{ s.get_status_display }}{% endif %}</td></tr>
-{% empty %}<tr><td colspan="6" class="muted">No training sessions.</td></tr>{% endfor %}</table></div>
+<td>{% if s.is_live %}<span class="badge live">LIVE</span>{% else %}{{ s.display_status }}{% endif %}</td>
+<td>{% if row.checked_in %}<span class="badge ok">Checked in {{ row.record.checked_in_at|date:"H:i" }}</span>
+{% elif row.can_check_in %}<form method="post" action="{% url 'check_in' s.id %}">{% csrf_token %}<button type="submit">Check in</button></form>{% endif %}</td></tr>
+{% endwith %}{% empty %}<tr><td colspan="7" class="muted">No training sessions.</td></tr>{% endfor %}</table></div>
 {% if can_create %}<div class="card"><h3>Create training session</h3>
 <form method="post">{% csrf_token %}
 <label>Training Program</label><select name="course">{% for c in courses %}<option value="{{ c.id }}">{{ c.title }} ({{ c.company.name }})</option>{% endfor %}</select>
